@@ -18,4 +18,3 @@ Synthetic Data & Integration → EDA → Feature Engineering → Classification 
 
 ## Contribution
 
-Work on your assigned branch and module. Create a pull request to main when your changes are ready for review.
