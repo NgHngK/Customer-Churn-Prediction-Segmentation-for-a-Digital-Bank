@@ -1,5 +1,5 @@
 """
-Module 3 — Data Cleaning & Before/After Documentation Pipeline
+Module 3 — Data Cleaning & Analytical Base Table Pipeline (v2)
 Digital Bank Customer Churn Prediction & Segmentation Project
 
 Reads the three raw synthetic tables from `data/raw/`:
@@ -11,18 +11,21 @@ Applies documented, deterministic cleaning rules:
   1. Deduplication on primary/composite keys
   2. Standardization of inconsistent categorical values (`country`, `preferred_channel`, `complaint_category`)
   3. Treatment of invalid values & outliers (`age`, `balance`, `tx_total_amount`, `app_login_count`, `resolution_days`)
-  4. Domain-aware imputation of missing values (`email`, `credit_score`, `app_login_count`, `tx_total_amount`, `resolution_days`, `satisfaction_score`) with missingness indicator flags where informative
+  4. Domain-aware imputation of missing values (`email`, `credit_score`, `app_login_count`, `tx_total_amount`, `resolution_days`, `satisfaction_score`)
+  5. Strict temporal integrity validation (0 transactions/complaints before `account_open_date`)
+  6. Builds `customer_master_clean.csv` with full-year OLS trend slopes (`tx_trend_slope_12m`,
+     `login_trend_slope_12m`), volatility (`tx_cv_12m`), RFM, and complaint aggregates.
 
 Exports:
   - data/processed/customers_clean.csv
   - data/processed/monthly_behavior_clean.csv
   - data/processed/customer_complaints_clean.csv
-  - data/processed/customer_master_clean.csv   (10,000-row analytical base table for EDA & ML)
-  - docs/data_cleaning_report.md               (Auto-generated Before vs. After comparison)
+  - data/processed/customer_master_clean.csv
 """
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -32,7 +35,6 @@ import pandas as pd
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 RAW_DIR = PROJECT_ROOT / "data" / "raw"
 PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
-REPORT_PATH = PROJECT_ROOT / "docs" / "data_cleaning_report.md"
 
 SNAPSHOT_DATE = pd.Timestamp("2025-12-31")
 
@@ -84,27 +86,16 @@ def clean_customers(raw_df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
 
     # 2. Standardize country & preferred_channel
     df["country"] = (
-        df["country"]
-        .astype(str)
-        .str.strip()
-        .str.lower()
-        .map(COUNTRY_MAP)
-        .fillna("France")
+        df["country"].astype(str).str.strip().str.lower().map(COUNTRY_MAP).fillna("France")
     )
     df["preferred_channel"] = (
-        df["preferred_channel"]
-        .astype(str)
-        .str.strip()
-        .str.lower()
-        .map(CHANNEL_MAP)
-        .fillna("Mobile App")
+        df["preferred_channel"].astype(str).str.strip().str.lower().map(CHANNEL_MAP).fillna("Mobile App")
     )
 
     # 3. Fix invalid ages (<18 or >95) using median age of valid records
     valid_age_mask = (df["age"] >= 18) & (df["age"] <= 95)
     median_age = int(round(df.loc[valid_age_mask, "age"].median()))
     df.loc[~valid_age_mask, "age"] = median_age
-    # Ensure tenure <= age - 18 after age correction
     df["tenure"] = np.minimum(df["tenure"], df["age"] - 18)
 
     # 4. Fix negative balances (ETL sign glitch -> absolute value)
@@ -155,10 +146,10 @@ def clean_monthly_behavior(raw_df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     # 1. Drop duplicates on (customer_id, year_month)
     df = df.drop_duplicates(subset=["customer_id", "year_month"], keep="first").reset_index(drop=True)
 
-    # 2. Fix negative tx_total_amount (reversal sign glitch -> abs)
+    # 2. Fix negative tx_total_amount
     df["tx_total_amount"] = df["tx_total_amount"].abs()
 
-    # 3. Impute missing tx_total_amount: 0 if tx_count == 0 else tx_count * customer avg ticket
+    # 3. Impute missing tx_total_amount
     valid_tx = df[(df["tx_count"] > 0) & (df["tx_total_amount"].notna())]
     cust_ticket = (valid_tx["tx_total_amount"] / valid_tx["tx_count"]).groupby(valid_tx["customer_id"]).median()
     global_ticket = float((valid_tx["tx_total_amount"] / valid_tx["tx_count"]).median())
@@ -224,7 +215,7 @@ def clean_complaints(raw_df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
         .fillna("App Bug")
     )
 
-    # 3. Treat invalid resolution_days (<1 -> abs/clip min 1; >35 -> cap at 35)
+    # 3. Treat invalid resolution_days
     neg_res = df["resolution_days"] < 0
     df.loc[neg_res, "resolution_days"] = df.loc[neg_res, "resolution_days"].abs()
     df["resolution_days"] = df["resolution_days"].clip(lower=1, upper=35)
@@ -261,24 +252,51 @@ def clean_complaints(raw_df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     return df, stats
 
 
+def _series_ols_slope_and_cv(y: np.ndarray) -> tuple[float, float]:
+    """
+    Compute normalized OLS linear regression slope (monthly relative change) and
+    coefficient of variation (volatility) across a customer's active months.
+    """
+    n = len(y)
+    mean_y = float(y.mean()) if n > 0 else 0.0
+    if n < 3 or mean_y <= 1e-6:
+        return 0.0, 0.0
+    x = np.arange(n, dtype=float)
+    x_c = x - x.mean()
+    denom = float(np.dot(x_c, x_c))
+    slope = float(np.dot(x_c, y - mean_y) / denom) if denom > 1e-9 else 0.0
+    norm_slope = slope / mean_y
+    cv = float(y.std(ddof=0) / mean_y)
+    return norm_slope, cv
+
+
 def build_customer_master(
     cust_df: pd.DataFrame, mon_df: pd.DataFrame, comp_df: pd.DataFrame
 ) -> pd.DataFrame:
     """
-    Build a 10,000-row analytical base table (`customer_master_clean.csv`) combining
-    clean customer profiles with 12-month RFM/behavioral aggregates and complaint metrics
-    for immediate use by Data Analyst (Module 2) and ML Engineers (Modules 4-5).
+    Build the 10,000-row analytical base table (`customer_master_clean.csv`) combining:
+      - Clean customer demographics & account profile
+      - RFM metrics (`recency_days`, `tx_count_12m`, `tx_amount_12m`)
+      - Fair tenure-aware monthly averages (`active_months_2025`, `avg_monthly_tx_2025`)
+      - Full-year OLS linear trend slopes (`tx_trend_slope_12m`, `login_trend_slope_12m`)
+        & volatility (`tx_cv_12m`) capturing mid-year fluctuations reliably
+      - H2/H1 and Q4/Q3 ratios
+      - Complaint & channel usage aggregates
     """
     master = cust_df.copy()
     master["recency_days"] = (SNAPSHOT_DATE - pd.to_datetime(master["last_tx_date"])).dt.days
 
-    # 12-month aggregates
+    # Sort monthly data chronologically for exact OLS slope computation
+    mon_sorted = mon_df.sort_values(["customer_id", "year_month"])
+
     mon_agg = (
-        mon_df.groupby("customer_id")
+        mon_sorted.groupby("customer_id")
         .agg(
+            active_months_2025=("year_month", "count"),
             tx_count_12m=("tx_count", "sum"),
             tx_amount_12m=("tx_total_amount", "sum"),
-            avg_monthly_logins_12m=("app_login_count", "mean"),
+            avg_monthly_tx_2025=("tx_count", "mean"),
+            avg_monthly_logins_2025=("app_login_count", "mean"),
             mobile_tx_12m=("mobile_tx_count", "sum"),
             atm_tx_12m=("atm_tx_count", "sum"),
             branch_tx_12m=("branch_tx_count", "sum"),
@@ -287,18 +305,36 @@ def build_customer_master(
         .reset_index()
     )
 
-    # Q3 vs Q4 trend metrics (declining transaction & login trends)
-    q3 = mon_df[mon_df["year_month"].isin(["2025-07", "2025-08", "2025-09"])].groupby("customer_id").agg(
-        tx_count_q3=("tx_count", "sum"),
-        logins_q3=("app_login_count", "sum"),
+    # Full-year OLS trend slopes & CV per customer across active months
+    trend_rows = []
+    for cid, grp in mon_sorted.groupby("customer_id", sort=False):
+        tx_slope, tx_cv = _series_ols_slope_and_cv(grp["tx_count"].to_numpy(dtype=float))
+        login_slope, _ = _series_ols_slope_and_cv(grp["app_login_count"].to_numpy(dtype=float))
+        trend_rows.append((cid, round(tx_slope, 4), round(login_slope, 4), round(tx_cv, 4)))
+
+    ols_df = pd.DataFrame(
+        trend_rows,
+        columns=["customer_id", "tx_trend_slope_12m", "login_trend_slope_12m", "tx_cv_12m"],
     )
-    q4 = mon_df[mon_df["year_month"].isin(["2025-10", "2025-11", "2025-12"])].groupby("customer_id").agg(
-        tx_count_q4=("tx_count", "sum"),
-        logins_q4=("app_login_count", "sum"),
+
+    # Half-year (H2 vs H1) & Quarter (Q4 vs Q3) mean-based ratios (safe for partial-year accounts)
+    mon_sorted["m_num"] = mon_sorted["year_month"].str[-2:].astype(int)
+    h1 = mon_sorted[mon_sorted["m_num"] <= 6].groupby("customer_id")["tx_count"].mean().rename("tx_avg_h1")
+    h2 = mon_sorted[mon_sorted["m_num"] >= 7].groupby("customer_id")["tx_count"].mean().rename("tx_avg_h2")
+    q3 = mon_sorted[mon_sorted["m_num"].isin([7, 8, 9])].groupby("customer_id")["tx_count"].mean().rename("tx_avg_q3")
+    q4 = mon_sorted[mon_sorted["m_num"].isin([10, 11, 12])].groupby("customer_id")["tx_count"].mean().rename("tx_avg_q4")
+
+    period_df = pd.concat([h1, h2, q3, q4], axis=1).reset_index()
+    period_df["tx_h2_vs_h1_ratio"] = np.where(
+        period_df["tx_avg_h1"].notna(),
+        ((period_df["tx_avg_h2"].fillna(0) + 1.0) / (period_df["tx_avg_h1"] + 1.0)).round(3),
+        1.0,
     )
-    trend = q3.join(q4, how="outer").fillna(0).reset_index()
-    trend["tx_q4_vs_q3_ratio"] = ((trend["tx_count_q4"] + 1.0) / (trend["tx_count_q3"] + 1.0)).round(3)
-    trend["login_q4_vs_q3_ratio"] = ((trend["logins_q4"] + 1.0) / (trend["logins_q3"] + 1.0)).round(3)
+    period_df["tx_q4_vs_q3_ratio"] = np.where(
+        period_df["tx_avg_q3"].notna(),
+        ((period_df["tx_avg_q4"].fillna(0) + 1.0) / (period_df["tx_avg_q3"] + 1.0)).round(3),
+        1.0,
+    )
 
     # Complaint aggregates
     comp_agg = (
@@ -314,7 +350,8 @@ def build_customer_master(
 
     master = (
         master.merge(mon_agg, on="customer_id", how="left")
-        .merge(trend[["customer_id", "tx_count_q3", "tx_count_q4", "tx_q4_vs_q3_ratio", "login_q4_vs_q3_ratio"]], on="customer_id", how="left")
+        .merge(ols_df, on="customer_id", how="left")
+        .merge(period_df[["customer_id", "tx_h2_vs_h1_ratio", "tx_q4_vs_q3_ratio"]], on="customer_id", how="left")
         .merge(comp_agg, on="customer_id", how="left")
     )
 
@@ -323,7 +360,8 @@ def build_customer_master(
     master["avg_resolution_days"] = master["avg_resolution_days"].fillna(0.0).round(2)
     master["avg_csat_score"] = master["avg_csat_score"].fillna(0.0).round(2)
     master["tx_amount_12m"] = master["tx_amount_12m"].round(2)
-    master["avg_monthly_logins_12m"] = master["avg_monthly_logins_12m"].round(2)
+    master["avg_monthly_tx_2025"] = master["avg_monthly_tx_2025"].round(2)
+    master["avg_monthly_logins_2025"] = master["avg_monthly_logins_2025"].round(2)
     master["mobile_tx_share"] = np.where(
         master["tx_count_12m"] > 0,
         (master["mobile_tx_12m"] / master["tx_count_12m"]).round(3),
@@ -335,64 +373,6 @@ def build_customer_master(
         0.0,
     )
     return master
-
-
-def write_cleaning_report(c_stats: dict, m_stats: dict, t_stats: dict, master_shape: tuple[int, int]) -> None:
-    report = f"""# Module 3 — Data Cleaning Report (Before vs. After)
-
-**Pipeline Script:** `src/data_engineering/clean_data.py`  
-**Input Directory:** `data/raw/`  
-**Output Directory:** `data/processed/`
-
----
-
-## 1. `customers_raw.csv` -> `customers_clean.csv`
-
-| Quality Metric | Before Cleaning | After Cleaning | Cleaning Action Applied |
-| :--- | :---: | :---: | :--- |
-| Total Rows | {c_stats['rows_before']:,} | {c_stats['rows_after']:,} | Dropped `{c_stats['dups_before']}` exact duplicate `customer_id` rows |
-| Duplicate `customer_id` | {c_stats['dups_before']:,} | {c_stats['dups_after']:,} | Kept first record per `customer_id` |
-| Total Missing Values | {c_stats['nulls_before']:,} | {c_stats['nulls_after']:,} | Imputed `email` (`unknown@missing.local` + flag) & `credit_score` (median by `country`) |
-| Invalid `age` (`<18` or `>95`) | {c_stats['invalid_age_before']:,} (range `{c_stats['age_min_before']}`..`{c_stats['age_max_before']}`) | {c_stats['invalid_age_after']:,} (range `{c_stats['age_min_after']}`..`{c_stats['age_max_after']}`) | Replaced out-of-range ages with valid median age & enforced `tenure <= age - 18` |
-| Negative `balance` | {c_stats['neg_balance_before']:,} (min `{c_stats['balance_min_before']:,.2f}`) | {c_stats['neg_balance_after']:,} (min `{c_stats['balance_min_after']:,.2f}`) | Corrected ETL sign error using `abs(balance)` |
-| Inconsistent `country` | {c_stats['dirty_country_before']:,} | {c_stats['dirty_country_after']:,} | Standardized whitespace, casing & ISO-2 codes (`fr`/`de`/`es`) |
-| Inconsistent `preferred_channel` | {c_stats['dirty_channel_before']:,} | {c_stats['dirty_channel_after']:,} | Standardized to canonical `{{Mobile App, ATM, Branch}}` |
-
----
-
-## 2. `monthly_behavior_raw.csv` -> `monthly_behavior_clean.csv`
-
-| Quality Metric | Before Cleaning | After Cleaning | Cleaning Action Applied |
-| :--- | :---: | :---: | :--- |
-| Total Rows | {m_stats['rows_before']:,} | {m_stats['rows_after']:,} | Dropped `{m_stats['dups_before']}` duplicate `(customer_id, year_month)` rows |
-| Duplicate `(customer_id, year_month)` | {m_stats['dups_before']:,} | {m_stats['dups_after']:,} | Kept first record per customer-month |
-| Missing `app_login_count` | {m_stats['null_login_before']:,} | {m_stats['null_login_after']:,} | Imputed using per-customer median (fallback: global median) |
-| Missing `tx_total_amount` | {m_stats['null_amt_before']:,} | {m_stats['null_amt_after']:,} | Set `0.00` when `tx_count == 0`; else `tx_count * customer_median_ticket` |
-| Negative `tx_total_amount` | {m_stats['neg_amt_before']:,} (min `{m_stats['amt_min_before']:,.2f}`) | {m_stats['neg_amt_after']:,} (min `{m_stats['amt_min_after']:,.2f}`) | Corrected sign error via `abs(tx_total_amount)` |
-| Outlier `app_login_count` (`>150`) | {m_stats['outlier_login_before']:,} (max `{m_stats['login_max_before']:.0f}`) | {m_stats['outlier_login_after']:,} (max `{m_stats['login_max_after']}`) | Capped extreme bot/retry spikes at P99 of valid distribution |
-
----
-
-## 3. `customer_complaints_raw.csv` -> `customer_complaints_clean.csv`
-
-| Quality Metric | Before Cleaning | After Cleaning | Cleaning Action Applied |
-| :--- | :---: | :---: | :--- |
-| Total Rows | {t_stats['rows_before']:,} | {t_stats['rows_after']:,} | Dropped `{t_stats['dups_before']}` duplicate `ticket_id` rows |
-| Duplicate `ticket_id` | {t_stats['dups_before']:,} | {t_stats['dups_after']:,} | Kept first record per `ticket_id` |
-| Missing `satisfaction_score` | {t_stats['null_sat_before']:,} | {t_stats['null_sat_after']:,} | Imputed median by `is_resolved` + added `csat_missing_flag` |
-| Missing `resolution_days` | {t_stats['null_res_before']:,} | {t_stats['null_res_after']:,} | Imputed median by `is_resolved` |
-| Inconsistent `complaint_category` | {t_stats['dirty_cat_before']:,} | {t_stats['dirty_cat_after']:,} | Normalized casing & underscores to canonical 6 categories |
-| Invalid `resolution_days` (`<1` or `>35`) | {t_stats['invalid_res_before']:,} (range `{t_stats['res_min_before']:.0f}`..`{t_stats['res_max_before']:.0f}`) | {t_stats['invalid_res_after']:,} (range `{t_stats['res_min_after']}`..`{t_stats['res_max_after']}`) | Converted negative values with `abs()` and capped at `[1, 35]` |
-
----
-
-## 4. Analytical Master Dataset Built
-
-- **`data/processed/customer_master_clean.csv`**: `{master_shape[0]:,} rows x {master_shape[1]} columns`, zero missing values, zero duplicates.
-- Ready for immediate handoff to **Data Analyst (Module 2 — EDA & RFM)** and **ML Engineers (Modules 4–5 — Feature Engineering, Classification, Segmentation)**.
-"""
-    REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    REPORT_PATH.write_text(report, encoding="utf-8")
 
 
 def main() -> None:
@@ -408,10 +388,18 @@ def main() -> None:
     mon_clean, m_stats = clean_monthly_behavior(mon_raw)
     comp_clean, t_stats = clean_complaints(comp_raw)
 
-    print("[3/4] Building 10,000-row customer_master_clean.csv ...")
+    # Strict temporal integrity assertions
+    open_ym = dict(zip(cust_clean["customer_id"], cust_clean["account_open_date"].str[:7]))
+    open_dt = dict(zip(cust_clean["customer_id"], cust_clean["account_open_date"]))
+    assert (mon_clean["year_month"] >= mon_clean["customer_id"].map(open_ym)).all(), "Temporal violation in monthly_behavior_clean!"
+    assert (cust_clean["last_tx_date"] >= cust_clean["account_open_date"]).all(), "Temporal violation in last_tx_date!"
+    assert (comp_clean["complaint_date"] >= comp_clean["customer_id"].map(open_dt)).all(), "Temporal violation in customer_complaints_clean!"
+    print("      Temporal integrity check: PASS (0 pre-open records).")
+
+    print("[3/4] Building 10,000-row customer_master_clean.csv (with OLS full-year trends) ...")
     master_clean = build_customer_master(cust_clean, mon_clean, comp_clean)
 
-    print("[4/4] Saving processed CSVs & docs/data_cleaning_report.md ...")
+    print("[4/4] Saving processed CSVs ...")
     outputs = [
         ("customers_clean.csv", cust_clean),
         ("monthly_behavior_clean.csv", mon_clean),
@@ -424,8 +412,8 @@ def main() -> None:
         size_mb = os.path.getsize(out_path) / (1024 * 1024)
         print(f"  - {name:30s} | {len(df):>7,} rows x {df.shape[1]:>2} cols | nulls={int(df.isna().sum().sum())} | {size_mb:.2f} MB")
 
-    write_cleaning_report(c_stats, m_stats, t_stats, master_clean.shape)
-    print(f"\nSaved Before/After report to: {REPORT_PATH}")
+    print("\n=== Cleaning Audit Summary (JSON) ===")
+    print(json.dumps({"customers": c_stats, "monthly_behavior": m_stats, "complaints": t_stats}, indent=2))
 
 
 if __name__ == "__main__":

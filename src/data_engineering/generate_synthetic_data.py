@@ -1,28 +1,33 @@
 """
-Module 1 — 100% Standalone Synthetic Digital Bank Data Generator
+Module 1 — Standalone Synthetic Digital Bank Data Generator (v2 — Domain-Calibrated)
 Digital Bank Customer Churn Prediction & Segmentation Project
 
-Generates a complete, self-contained synthetic banking dataset from scratch
-(zero dependency on external CSV files), consisting of three normalized raw tables:
+Generates three normalized raw tables from scratch (`SEED = 42`):
   1. data/raw/customers_raw.csv            (10,000 customers + ~0.5% raw duplicates)
-  2. data/raw/monthly_behavior_raw.csv     (10,000 customers x 12 months + ~0.4% raw duplicates)
-  3. data/raw/customer_complaints_raw.csv  (~4,500-5,500 support tickets + ~0.8% raw duplicates)
+  2. data/raw/monthly_behavior_raw.csv     (up to 12 months per customer, ONLY >= account_open_date + ~0.4% raw duplicates)
+  3. data/raw/customer_complaints_raw.csv  (support tickets strictly >= account_open_date + ~0.8% raw duplicates)
 
-Causal Generation Flow (Forward Generative Model — No Data Leakage):
-  Step 1: Demographics & Account Profile (country, gender, age, tenure, credit_score,
-          estimated_salary, balance, products_number, credit_card, active_member,
-          preferred_channel, localized Faker name/email).
-  Step 2: 12-Month Behavioral & Transactional History (2025-01 to 2025-12) driven by
-          latent customer archetypes (Stable, Growing, Mild Decline, Sharp Decline)
-          + European retail banking seasonality + channel split + failed transactions.
-  Step 3: Customer Service Complaints driven by failed transactions, multi-product
-          complexity, and latent dissatisfaction.
-  Step 4: Churn Label (`churn` in {0, 1}) sampled from a calibrated logistic probability
-          model combining demographics, account profile, H2 behavioral decline, and
-          unresolved complaints (target churn rate ~20-21%, realistic stochastic overlap).
-  Step 5: Inject controlled raw ingestion defects (1-3%), including invalid ages,
-          negative balances, missing values, inconsistent categories, outliers, and
-          duplicates for Module 3 (Data Cleaning) before/after documentation.
+Key Domain & Statistical Calibrations (v2):
+  1. Realistic EU Salary (3-Tier Mixture: Low 30% / Middle 55% / High 15%):
+     Calibrated to Eurostat/OECD gross annual earnings for Germany (~€47k),
+     France (~€40k), and Spain (~€31k), adjusted by career age curve.
+  2. Causal Product Adoption (`products_number` in 1..4):
+     Driven by income tier, tenure, age, and active status rather than random draws.
+  3. Country-Specific 12-Month Seasonality:
+     Distinct monthly curves for France (Soldes, Grandes Vacances, Rentree),
+     Germany (Easter, Weihnachtsgeld Nov-Dec peak), and Spain (Reyes, Semana Santa,
+     Paga extra de verano Jul-Aug, Navidad).
+  4. Diverse Full-Year Behavioral Trajectories:
+     Stable, Growing, Full-Year Gradual Decline, Mid-Year Drop (Q2-Q3),
+     Late-Year Drop (H2), and Mid-Year Dip & Recovery (U-shaped).
+  5. Monotonic Churn vs. Product Depth:
+     Higher `products_number` = stronger ecosystem lock-in & switching cost = LOWER churn.
+     Churn is defined operationally as Q1 2026 exit / 90-day inactivity, driven by
+     full-year OLS activity trend slope, low activity, single-product status,
+     unresolved complaints, and operational friction.
+  6. Strict Temporal Integrity:
+     Zero transactions and zero complaints before `account_open_date`.
+     Opening-month activity is prorated by days active in that month.
 """
 
 from __future__ import annotations
@@ -38,19 +43,43 @@ import pandas as pd
 from faker import Faker
 
 # ---------------------------------------------------------------------------
-# Configuration
+# Configuration & Team Assumptions
 # ---------------------------------------------------------------------------
 SEED = 42
 N_CUSTOMERS = 10_000
 SNAPSHOT_DATE = date(2025, 12, 31)
+START_2025 = date(2025, 1, 1)
 MONTHS = [f"2025-{m:02d}" for m in range(1, 13)]
 MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 
-# European retail banking monthly seasonality (Jan/Feb dip -> Summer -> Nov/Dec peak)
-SEASONALITY = np.array(
-    [0.90, 0.88, 0.98, 1.00, 1.02, 1.05, 1.08, 1.06, 1.00, 1.02, 1.10, 1.18],
-    dtype=float,
-)
+# Country-specific 12-month retail banking seasonality multipliers (mean ~ 1.00)
+COUNTRY_SEASONALITY = {
+    # France: Soldes d'hiver (Jan), Grandes Vacances (Jul-Aug), Rentree (Sep), Noel (Dec)
+    "France": np.array(
+        [1.04, 0.89, 0.96, 0.98, 1.00, 1.02, 1.07, 1.10, 1.05, 0.96, 1.01, 1.15],
+        dtype=float,
+    ),
+    # Germany: Quiet Jan-Feb, Easter (Apr), steady summer, strong Weihnachtsgeld (Nov-Dec)
+    "Germany": np.array(
+        [0.88, 0.86, 0.97, 1.03, 1.01, 1.02, 1.04, 1.00, 0.98, 1.02, 1.13, 1.22],
+        dtype=float,
+    ),
+    # Spain: Reyes/Rebajas (Jan), Semana Santa (Apr), Paga extra verano (Jul-Aug), Navidad (Dec)
+    "Spain": np.array(
+        [1.06, 0.88, 0.95, 1.05, 1.00, 1.03, 1.14, 1.15, 0.93, 0.96, 1.02, 1.17],
+        dtype=float,
+    ),
+}
+
+# Realistic gross annual salary (EUR) 3-tier log-normal medians by country
+# Tiers: 0=Low (30%), 1=Middle (55%), 2=High (15%)
+SALARY_TIER_PROBS = np.array([0.30, 0.55, 0.15])
+SALARY_TIER_PARAMS = {
+    # country: [(median_eur, sigma), ...] for [Low, Middle, High]
+    "Germany": [(26_500, 0.16), (47_500, 0.20), (88_000, 0.26)],
+    "France": [(22_500, 0.16), (40_000, 0.20), (76_000, 0.26)],
+    "Spain": [(18_000, 0.16), (31_000, 0.20), (62_000, 0.26)],
+}
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 RAW_OUTPUT_DIR = PROJECT_ROOT / "data" / "raw"
@@ -87,63 +116,123 @@ def _sigmoid(x: np.ndarray) -> np.ndarray:
     return 1.0 / (1.0 + np.exp(-np.clip(x, -30.0, 30.0)))
 
 
+def _compute_normalized_ols_slope(values: np.ndarray, valid_mask: np.ndarray) -> float:
+    """
+    Compute OLS linear regression slope over active months, normalized by the
+    customer's mean activity so trends are comparable across volume tiers.
+    Returns 0.0 if fewer than 3 active months or zero mean.
+    """
+    idx = np.flatnonzero(valid_mask)
+    if len(idx) < 3:
+        return 0.0
+    y = values[idx].astype(float)
+    mean_y = y.mean()
+    if mean_y <= 1e-6:
+        return 0.0
+    x = np.arange(len(idx), dtype=float)
+    x_centered = x - x.mean()
+    denom = float(np.dot(x_centered, x_centered))
+    if denom <= 1e-9:
+        return 0.0
+    slope = float(np.dot(x_centered, y - mean_y) / denom)
+    # Normalized monthly relative slope (e.g., -0.05 means -5% of mean per month)
+    return slope / mean_y
+
+
 def generate_customers_base(
     n: int, rng: np.random.Generator
-) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
+) -> tuple[pd.DataFrame, np.ndarray, np.ndarray, list[date]]:
     """
-    Generate standalone customer demographics, account profile, localized identity,
-    and channel affinities from scratch.
-
-    Returns:
-      - customers_df (clean before defect injection, without last_tx_date & churn yet)
-      - channel_probs: (N, 3) array of [Mobile App, ATM, Branch] probabilities
-      - latent_dissatisfaction: (N,) continuous latent factor driving friction/decline
+    Generate standalone customer demographics, realistic 3-tier EU salary,
+    income/tenure-linked product count, localized Faker identity, and channel affinities.
     """
     customer_ids = np.array([f"CUST-{100001 + i:06d}" for i in range(n)])
     countries = rng.choice(COUNTRIES, size=n, p=COUNTRY_PROBS)
     genders = rng.choice(["Male", "Female"], size=n, p=[0.52, 0.48])
 
-    # Age: realistic retail banking distribution (18-85, mean ~39)
+    # Age: realistic adult banking distribution (18-85, mean ~39)
     age = np.clip(np.round(rng.normal(39.0, 11.5, size=n)), 18, 85).astype(int)
 
     # Tenure: 0-10 years, logically bounded by (age - 18)
     raw_tenure = rng.integers(0, 11, size=n)
     tenure = np.minimum(raw_tenure, age - 18)
 
-    # Estimated annual salary (EUR): correlated with age curve & country
-    age_income_boost = 1.0 + 0.25 * np.exp(-((age - 46.0) / 14.0) ** 2)
-    country_mult = np.where(countries == "Germany", 1.12, np.where(countries == "France", 1.00, 0.88))
-    base_salary = rng.lognormal(mean=np.log(72_000), sigma=0.45, size=n)
-    estimated_salary = np.round(np.clip(base_salary * age_income_boost * country_mult, 18_000.0, 220_000.0), 2)
+    # Account open dates strictly aligned with tenure
+    open_date_objs: list[date] = []
+    day_offsets = rng.integers(0, 365, size=n)
+    # For tenure == 0, opened between 35 and 350 days before 2025-12-31
+    zero_tenure_offsets = rng.integers(35, 350, size=n)
+    for i in range(n):
+        t = int(tenure[i])
+        days_ago = int(zero_tenure_offsets[i]) if t == 0 else t * 365 + int(day_offsets[i])
+        open_date_objs.append(SNAPSHOT_DATE - timedelta(days=days_ago))
+    open_dates = [d.isoformat() for d in open_date_objs]
 
-    # Credit score (350-850): mildly correlated with age, tenure, and salary
+    # Realistic 3-tier EU gross annual salary (Low / Middle / High) by country + age curve
+    income_tier = rng.choice([0, 1, 2], size=n, p=SALARY_TIER_PROBS)
+    # Young adults (<26) lean more toward Low tier; peak career (35-55) gets mild lift
+    young_mask = age < 26
+    income_tier = np.where(young_mask & (income_tier == 2) & (rng.random(n) < 0.70), 1, income_tier)
+    income_tier = np.where(young_mask & (income_tier == 1) & (rng.random(n) < 0.40), 0, income_tier)
+
+    estimated_salary = np.zeros(n, dtype=float)
+    age_career_factor = 0.88 + 0.22 * np.exp(-((age - 46.0) / 15.0) ** 2)
+
+    for c_name, tier_specs in SALARY_TIER_PARAMS.items():
+        for t_idx, (med_sal, sig) in enumerate(tier_specs):
+            mask = (countries == c_name) & (income_tier == t_idx)
+            cnt = int(mask.sum())
+            if cnt > 0:
+                raw_sal = rng.lognormal(mean=np.log(med_sal), sigma=sig, size=cnt)
+                estimated_salary[mask] = raw_sal * age_career_factor[mask]
+
+    estimated_salary = np.round(np.clip(estimated_salary, 12_000.0, 165_000.0), 2)
+
+    # Credit score (350-850): correlated with age, tenure, and salary
     cs_mean = (
-        615.0
-        + 0.75 * (age - 39.0)
-        + 3.5 * tenure
-        + 0.00025 * (estimated_salary - 80_000.0)
+        610.0
+        + 0.70 * (age - 39.0)
+        + 4.0 * tenure
+        + 0.0008 * (estimated_salary - 42_000.0)
     )
-    credit_score = np.clip(np.round(cs_mean + rng.normal(0.0, 88.0, size=n)), 350, 850).astype(int)
+    credit_score = np.clip(np.round(cs_mean + rng.normal(0.0, 82.0, size=n)), 350, 850).astype(int)
 
-    # Account balance (EUR): ~30% zero-balance transactional accounts; ~70% positive balance
-    has_balance_prob = np.where(countries == "Germany", 0.92, 0.62)
-    has_balance = rng.random(n) < has_balance_prob
-    bal_mean = 70_000.0 + 0.35 * estimated_salary + 1_200.0 * tenure
-    pos_balance = np.clip(bal_mean + rng.normal(0.0, 35_000.0, size=n), 2_500.0, 260_000.0)
-    balance = np.where(has_balance, np.round(pos_balance, 2), 0.0)
-
-    # Number of bank products (1-4)
-    products_number = rng.choice([1, 2, 3, 4], size=n, p=[0.48, 0.42, 0.08, 0.02])
-
-    # Credit card ownership (correlated with credit_score & salary)
-    cc_prob = _sigmoid(-0.2 + 0.004 * (credit_score - 600) + 0.000005 * (estimated_salary - 75_000))
-    credit_card = (rng.random(n) < cc_prob).astype(int)
-
-    # Active member flag (~54% active)
-    act_prob = _sigmoid(0.15 - 0.01 * np.maximum(age - 55, 0) + 0.25 * (products_number == 2))
+    # Active member flag (~56% active)
+    act_prob = _sigmoid(0.22 - 0.012 * np.maximum(age - 55, 0) + 0.05 * tenure)
     active_member = (rng.random(n) < act_prob).astype(int)
 
-    # Localized Faker names, emails, and account_open_date
+    # Causal Product Adoption (`products_number` in 1..4) driven by salary, tenure, active_member
+    sal_z = (np.log(estimated_salary) - np.log(40_000.0)) / 0.50
+    ten_z = (tenure - 4.5) / 3.0
+    prod_score = (
+        0.70 * sal_z
+        + 0.65 * ten_z
+        + 0.35 * active_member
+        + 0.15 * (credit_score > 650)
+        + rng.normal(0.0, 0.90, size=n)
+    )
+    # Ordered thresholds -> realistic distribution (~45% 1 SP, ~35% 2 SP, ~15% 3 SP, ~5% 4 SP)
+    products_number = np.ones(n, dtype=int)
+    products_number = np.where(prod_score > 0.15, 2, products_number)
+    products_number = np.where(prod_score > 1.25, 3, products_number)
+    products_number = np.where(prod_score > 2.15, 4, products_number)
+
+    # Balance (EUR): calibrated realistically to EU retail savings (~25-30% near-zero checking)
+    has_savings_prob = _sigmoid(
+        0.55 + 0.45 * sal_z + 0.25 * ten_z + 0.30 * (products_number >= 2) + 0.45 * (countries == "Germany")
+    )
+    has_savings = rng.random(n) < has_savings_prob
+    bal_mean = 4_500.0 + 0.55 * estimated_salary + 1_100.0 * tenure + 2_500.0 * (products_number - 1)
+    pos_balance = np.clip(bal_mean * rng.lognormal(0.0, 0.55, size=n), 250.0, 220_000.0)
+    balance = np.where(has_savings, np.round(pos_balance, 2), 0.0)
+
+    # Credit card ownership (correlated with credit_score, salary, products_number)
+    cc_prob = _sigmoid(
+        -0.15 + 0.004 * (credit_score - 610) + 0.35 * sal_z + 0.40 * (products_number >= 2)
+    )
+    credit_card = (rng.random(n) < cc_prob).astype(int)
+
+    # Localized Faker names & emails
     fakers = {
         "France": Faker("fr_FR"),
         "Germany": Faker("de_DE"),
@@ -154,10 +243,6 @@ def generate_customers_base(
 
     full_names: list[str] = []
     emails: list[str] = []
-    open_dates: list[str] = []
-    day_offsets = rng.integers(0, 365, size=n)
-    zero_tenure_offsets = rng.integers(30, 360, size=n)
-
     for i in range(n):
         c = countries[i]
         fk = fakers[c]
@@ -168,10 +253,6 @@ def generate_customers_base(
         domain = EMAIL_DOMAINS[c][rng.integers(0, len(EMAIL_DOMAINS[c]))]
         suffix = customer_ids[i][-3:]
         emails.append(f"{_slugify(first)}.{_slugify(last)}{suffix}@{domain}")
-
-        t = int(tenure[i])
-        days_ago = int(zero_tenure_offsets[i]) if t == 0 else t * 365 + int(day_offsets[i])
-        open_dates.append((SNAPSHOT_DATE - timedelta(days=days_ago)).isoformat())
 
     # Channel affinity probabilities: [Mobile App, ATM, Branch]
     channel_probs = np.zeros((n, 3), dtype=float)
@@ -198,12 +279,12 @@ def generate_customers_base(
     pref_idx = np.clip((u[:, None] > cum).sum(axis=1), 0, 2)
     preferred_channel = channels[pref_idx]
 
-    # Latent dissatisfaction factor (higher for inactive, 3-4 product friction, etc.)
+    # Latent dissatisfaction (lower for multi-product loyalists & active members)
     latent_dissatisfaction = (
         rng.normal(0.0, 1.0, size=n)
         + 0.45 * (active_member == 0)
-        + 0.70 * (products_number >= 3)
-        + 0.25 * (countries == "Germany")
+        - 0.28 * (products_number - 1)
+        + 0.15 * (countries == "Germany")
     )
 
     customers_df = pd.DataFrame(
@@ -225,40 +306,63 @@ def generate_customers_base(
             "preferred_channel": preferred_channel,
         }
     )
-    return customers_df, channel_probs, latent_dissatisfaction
+    return customers_df, channel_probs, latent_dissatisfaction, open_date_objs
 
 
 def generate_monthly_behavior(
     customers_df: pd.DataFrame,
     channel_probs: np.ndarray,
     latent_dissatisfaction: np.ndarray,
+    open_date_objs: list[date],
     rng: np.random.Generator,
-) -> tuple[pd.DataFrame, list[str], np.ndarray, np.ndarray]:
+) -> tuple[pd.DataFrame, list[str], np.ndarray, np.ndarray, np.ndarray]:
     """
-    Generate 12 months (2025-01 to 2025-12) of transactional & app engagement data.
+    Generate up to 12 months (2025-01 to 2025-12) of transactional & app engagement data,
+    strictly respecting `account_open_date` (no rows before account opening), with
+    country-specific seasonality and diverse full-year behavioral trajectories.
 
     Returns:
-      - monthly_df (120,000 clean rows)
-      - last_tx_dates (length N)
+      - monthly_df (clean rows only for open months)
+      - last_tx_dates (length N, strictly >= account_open_date)
       - total_failed_tx (length N)
-      - q4_vs_q3_tx_ratio (length N, used in forward churn model)
+      - tx_ols_slopes (length N, normalized full-year OLS slope)
+      - login_ols_slopes (length N, normalized full-year OLS slope)
     """
     n = len(customers_df)
     m = len(MONTHS)
 
     customer_ids = customers_df["customer_id"].to_numpy()
+    countries = customers_df["country"].to_numpy()
     active = customers_df["active_member"].to_numpy()
     balance = customers_df["balance"].to_numpy()
     salary = customers_df["estimated_salary"].to_numpy()
     products = customers_df["products_number"].to_numpy()
     credit_card = customers_df["credit_card"].to_numpy()
 
-    # Latent customer engagement heterogeneity (creates natural RFM clusters)
+    # Build country-specific seasonality matrix (N, 12)
+    season_mat = np.zeros((n, m), dtype=float)
+    for c_name, curve in COUNTRY_SEASONALITY.items():
+        season_mat[countries == c_name] = curve
+
+    # Build open-month mask & opening-month proration factor (N, 12)
+    open_mask = np.ones((n, m), dtype=bool)
+    prorate_mat = np.ones((n, m), dtype=float)
+    for i, od in enumerate(open_date_objs):
+        if od >= START_2025:
+            open_m_idx = od.month - 1  # 0..11
+            if open_m_idx > 0:
+                open_mask[i, :open_m_idx] = False
+                prorate_mat[i, :open_m_idx] = 0.0
+            days_in_m = MONTH_DAYS[open_m_idx]
+            days_active = max(1, days_in_m - od.day + 1)
+            prorate_mat[i, open_m_idx] = days_active / days_in_m
+
+    # Latent customer engagement heterogeneity (creates natural RFM segments)
     engagement_factor = rng.lognormal(mean=0.0, sigma=0.36, size=n)
 
     base_tx_rate = np.where(active == 1, 14.0, 6.0)
-    base_tx_rate += np.where(balance > 0, 2.5, 0.0)
-    base_tx_rate += np.where(products >= 2, 2.0, 0.0)
+    base_tx_rate += np.where(balance > 0, 2.0, 0.0)
+    base_tx_rate += 1.4 * (products - 1)
     base_tx_rate += np.where(credit_card == 1, 1.5, 0.0)
     base_tx_rate = base_tx_rate * engagement_factor
 
@@ -266,43 +370,68 @@ def generate_monthly_behavior(
     base_login_rate = np.where(active == 1, 24.0, 9.0) * (0.45 + 0.95 * mobile_affinity)
     base_login_rate = base_login_rate * rng.lognormal(mean=0.0, sigma=0.30, size=n)
 
-    # Trajectory archetypes driven probabilistically by latent_dissatisfaction
-    t_grid = np.linspace(0.0, 1.0, m)
-    h2_ramp = np.clip((t_grid - 0.35) / 0.65, 0.0, 1.0)
+    # Diverse full-year trajectory archetypes (captures mid-year drops, U-shaped dips, full-year decline)
+    t_grid = np.linspace(0.0, 1.0, m)  # 0 in Jan .. 1 in Dec
     trend_matrix = np.ones((n, m), dtype=float)
 
     decline_prob = _sigmoid(-1.35 + 0.85 * latent_dissatisfaction)
     u_traj = rng.random(n)
-    strong_decline = u_traj < (decline_prob * 0.65)
-    mild_decline = (u_traj >= (decline_prob * 0.65)) & (u_traj < decline_prob)
-    growing = (u_traj >= decline_prob) & (rng.random(n) < 0.14)
 
-    if strong_decline.any():
-        drop = rng.uniform(0.45, 0.78, size=strong_decline.sum())[:, None]
-        trend_matrix[strong_decline] = 1.0 - drop * (h2_ramp[None, :] ** 1.3)
+    # Split declining customers into 3 distinct realistic patterns:
+    #   1) Full-year gradual decline (35% of decliners)
+    #   2) Mid-year sharp drop starting Q2-Q3 (35% of decliners)
+    #   3) Late-year H2 drop (30% of decliners)
+    full_yr_decline = u_traj < (decline_prob * 0.35)
+    mid_yr_drop = (u_traj >= (decline_prob * 0.35)) & (u_traj < (decline_prob * 0.70))
+    h2_drop = (u_traj >= (decline_prob * 0.70)) & (u_traj < decline_prob)
 
-    if mild_decline.any():
-        drop = rng.uniform(0.18, 0.42, size=mild_decline.sum())[:, None]
-        trend_matrix[mild_decline] = 1.0 - drop * h2_ramp[None, :]
+    # Non-declining customers: Growing (15%), U-shaped mid-year dip & recovery (12%), Stable (rest)
+    non_dec = u_traj >= decline_prob
+    u_nd = rng.random(n)
+    growing = non_dec & (u_nd < 0.15)
+    u_shaped_dip = non_dec & (u_nd >= 0.15) & (u_nd < 0.27)
+
+    if full_yr_decline.any():
+        drop = rng.uniform(0.35, 0.72, size=full_yr_decline.sum())[:, None]
+        trend_matrix[full_yr_decline] = 1.0 - drop * t_grid[None, :]
+
+    if mid_yr_drop.any():
+        k = mid_yr_drop.sum()
+        onset = rng.uniform(0.25, 0.55, size=k)[:, None]  # starts Apr-Jul
+        drop = rng.uniform(0.40, 0.78, size=k)[:, None]
+        ramp = np.clip((t_grid[None, :] - onset) / 0.25, 0.0, 1.0)
+        trend_matrix[mid_yr_drop] = 1.0 - drop * ramp
+
+    if h2_drop.any():
+        drop = rng.uniform(0.35, 0.75, size=h2_drop.sum())[:, None]
+        h2_ramp = np.clip((t_grid - 0.50) / 0.50, 0.0, 1.0)
+        trend_matrix[h2_drop] = 1.0 - drop * (h2_ramp[None, :] ** 1.2)
 
     if growing.any():
-        lift = rng.uniform(0.15, 0.45, size=growing.sum())[:, None]
+        lift = rng.uniform(0.18, 0.50, size=growing.sum())[:, None]
         trend_matrix[growing] = 1.0 + lift * t_grid[None, :]
 
-    # Monthly transaction count
-    lambda_tx = np.clip(base_tx_rate[:, None] * SEASONALITY[None, :] * trend_matrix, 0.05, 120.0)
-    tx_count = rng.poisson(lambda_tx)
+    if u_shaped_dip.any():
+        k = u_shaped_dip.sum()
+        dip_center = rng.uniform(0.35, 0.65, size=k)[:, None]
+        dip_depth = rng.uniform(0.25, 0.50, size=k)[:, None]
+        bell = np.exp(-((t_grid[None, :] - dip_center) / 0.16) ** 2)
+        trend_matrix[u_shaped_dip] = 1.0 - dip_depth * bell
 
-    # Monthly spend (EUR) scaled by salary & balance
-    base_ticket = 45.0 + 0.00075 * salary + 0.00045 * balance
+    # Monthly transaction count (strictly 0 for pre-open months)
+    lambda_tx = np.clip(base_tx_rate[:, None] * season_mat * trend_matrix * prorate_mat, 0.0, 120.0)
+    tx_count = np.where(open_mask, rng.poisson(np.maximum(lambda_tx, 0.0)), 0)
+
+    # Monthly spend (EUR) scaled realistically to EU salary & balance
+    base_ticket = 28.0 + 0.0012 * salary + 0.0005 * balance
     monthly_ticket = base_ticket[:, None] * rng.lognormal(mean=0.0, sigma=0.28, size=(n, m))
     tx_total_amount = np.where(tx_count > 0, np.round(tx_count * monthly_ticket, 2), 0.0)
 
-    # Monthly app logins
-    lambda_login = np.clip(base_login_rate[:, None] * SEASONALITY[None, :] * trend_matrix, 0.05, 150.0)
-    app_login_count = rng.poisson(lambda_login)
+    # Monthly app logins (strictly 0 for pre-open months)
+    lambda_login = np.clip(base_login_rate[:, None] * season_mat * trend_matrix * prorate_mat, 0.0, 150.0)
+    app_login_count = np.where(open_mask, rng.poisson(np.maximum(lambda_login, 0.0)), 0)
 
-    # Channel split via sequential binomials (exact multinomial equivalent)
+    # Channel split via sequential binomials
     p_mob = np.repeat(channel_probs[:, 0:1], m, axis=1)
     p_atm = np.repeat(channel_probs[:, 1:2], m, axis=1)
     p_rem = np.clip(1.0 - p_mob, 1e-6, 1.0)
@@ -313,76 +442,86 @@ def generate_monthly_behavior(
     atm_tx_count = rng.binomial(rem_tx, p_atm_given_not_mob)
     branch_tx_count = rem_tx - atm_tx_count
 
-    # Failed transactions
-    fail_prob = np.clip(
-        0.011 + 0.008 * (latent_dissatisfaction > 0.8) + 0.010 * (products >= 3),
-        0.005,
-        0.06,
-    )
+    # Failed transactions (operational friction independent of product penalty)
+    fail_prob = np.clip(0.011 + 0.010 * (latent_dissatisfaction > 0.8), 0.005, 0.05)
     failed_tx_count = rng.binomial(tx_count, fail_prob[:, None])
 
-    # Consistent last_tx_date per customer
+    # Compute consistent last_tx_date (>= account_open_date) & full-year OLS slopes
     last_tx_dates: list[str] = []
+    tx_ols_slopes = np.zeros(n, dtype=float)
+    login_ols_slopes = np.zeros(n, dtype=float)
+
     for i in range(n):
-        active_months = np.flatnonzero(tx_count[i] > 0)
+        od = open_date_objs[i]
+        tx_ols_slopes[i] = _compute_normalized_ols_slope(tx_count[i], open_mask[i])
+        login_ols_slopes[i] = _compute_normalized_ols_slope(app_login_count[i], open_mask[i])
+
+        active_months = np.flatnonzero((tx_count[i] > 0) & open_mask[i])
         if len(active_months) > 0:
             last_m_idx = int(active_months[-1])
             max_day = MONTH_DAYS[last_m_idx]
+            min_day = od.day if (od.year == 2025 and (od.month - 1) == last_m_idx) else 1
             cnt = int(tx_count[i, last_m_idx])
             day_frac = rng.beta(a=max(1.0, min(cnt, 10) * 0.8), b=1.2)
-            tx_day = int(np.clip(np.ceil(day_frac * max_day), 1, max_day))
+            tx_day = int(np.clip(min_day + np.floor(day_frac * (max_day - min_day + 1)), min_day, max_day))
             last_tx_dates.append(f"2025-{last_m_idx + 1:02d}-{tx_day:02d}")
         else:
-            days_before = int(rng.integers(1, 90))
-            last_tx_dates.append((date(2024, 12, 31) - timedelta(days=days_before)).isoformat())
+            # No tx in 2025: if opened in 2025, set to account_open_date (initial funding); else late 2024
+            if od >= START_2025:
+                last_tx_dates.append(od.isoformat())
+            else:
+                days_before = int(rng.integers(1, 90))
+                fallback = max(od, date(2024, 12, 31) - timedelta(days=days_before))
+                last_tx_dates.append(fallback.isoformat())
 
-    # Q4 vs Q3 transaction ratio (for forward churn generation)
-    q3_tx = tx_count[:, 6:9].sum(axis=1)
-    q4_tx = tx_count[:, 9:12].sum(axis=1)
-    q4_vs_q3_tx_ratio = (q4_tx + 1.0) / (q3_tx + 1.0)
-
+    # Assemble long-format DataFrame ONLY for valid open months (temporal integrity!)
+    flat_mask = open_mask.ravel()
     monthly_df = pd.DataFrame(
         {
-            "customer_id": np.repeat(customer_ids, m),
-            "year_month": np.tile(MONTHS, n),
-            "tx_count": tx_count.ravel(),
-            "tx_total_amount": tx_total_amount.ravel(),
-            "app_login_count": app_login_count.ravel(),
-            "mobile_tx_count": mobile_tx_count.ravel(),
-            "atm_tx_count": atm_tx_count.ravel(),
-            "branch_tx_count": branch_tx_count.ravel(),
-            "failed_tx_count": failed_tx_count.ravel(),
+            "customer_id": np.repeat(customer_ids, m)[flat_mask],
+            "year_month": np.tile(MONTHS, n)[flat_mask],
+            "tx_count": tx_count.ravel()[flat_mask],
+            "tx_total_amount": tx_total_amount.ravel()[flat_mask],
+            "app_login_count": app_login_count.ravel()[flat_mask],
+            "mobile_tx_count": mobile_tx_count.ravel()[flat_mask],
+            "atm_tx_count": atm_tx_count.ravel()[flat_mask],
+            "branch_tx_count": branch_tx_count.ravel()[flat_mask],
+            "failed_tx_count": failed_tx_count.ravel()[flat_mask],
         }
     )
 
     total_failed_tx = failed_tx_count.sum(axis=1)
-    return monthly_df, last_tx_dates, total_failed_tx, q4_vs_q3_tx_ratio
+    return monthly_df, last_tx_dates, total_failed_tx, tx_ols_slopes, login_ols_slopes
 
 
 def generate_complaints(
     customers_df: pd.DataFrame,
     total_failed_tx: np.ndarray,
     latent_dissatisfaction: np.ndarray,
+    open_date_objs: list[date],
     rng: np.random.Generator,
 ) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
     """
-    Generate customer service complaint tickets over 2025.
-
-    Returns:
-      - complaints_df (clean before defect injection)
-      - total_complaints_per_cust (length N)
-      - unresolved_complaints_per_cust (length N)
+    Generate customer service complaint tickets strictly within
+    [max(2025-01-01, account_open_date), 2025-12-31].
     """
     n = len(customers_df)
     customer_ids = customers_df["customer_id"].to_numpy()
-    products = customers_df["products_number"].to_numpy()
+
+    # Exposure fraction of 2025 that customer was active at the bank
+    exposure = np.array(
+        [
+            max(1, (SNAPSHOT_DATE - max(START_2025, od)).days + 1) / 365.0
+            for od in open_date_objs
+        ],
+        dtype=float,
+    )
 
     lam = (
-        0.22
-        + 0.42 * np.maximum(latent_dissatisfaction, 0.0)
-        + 0.30 * (products >= 3)
+        0.24
+        + 0.45 * np.maximum(latent_dissatisfaction, 0.0)
         + np.minimum(total_failed_tx * 0.05, 0.35)
-    )
+    ) * exposure
     n_complaints = rng.poisson(lam)
     total_tickets = int(n_complaints.sum())
 
@@ -390,14 +529,20 @@ def generate_complaints(
     ticket_customer_ids = customer_ids[ticket_cust_idx]
     ticket_dissat = latent_dissatisfaction[ticket_cust_idx]
 
-    # Dissatisfied customers tend to complain slightly more in H2
-    day_of_year = np.where(
-        ticket_dissat > 0.7,
-        np.clip((rng.beta(1.5, 1.0, size=total_tickets) * 364).astype(int), 0, 364),
-        rng.integers(0, 365, size=total_tickets),
-    )
-    start_2025 = date(2025, 1, 1)
-    complaint_dates = [(start_2025 + timedelta(days=int(d))).isoformat() for d in day_of_year]
+    # Sample complaint_date strictly between max(2025-01-01, open_date) and 2025-12-31
+    complaint_dates: list[str] = []
+    for k in range(total_tickets):
+        ci = int(ticket_cust_idx[k])
+        earliest = max(START_2025, open_date_objs[ci])
+        span_days = (SNAPSHOT_DATE - earliest).days
+        if span_days <= 0:
+            complaint_dates.append(SNAPSHOT_DATE.isoformat())
+        else:
+            if ticket_dissat[k] > 0.7:
+                offset = int(np.clip(rng.beta(1.5, 1.0) * span_days, 0, span_days))
+            else:
+                offset = int(rng.integers(0, span_days + 1))
+            complaint_dates.append((earliest + timedelta(days=offset)).isoformat())
 
     cat_probs = [0.22, 0.24, 0.18, 0.16, 0.12, 0.08]
     categories = rng.choice(COMPLAINT_CATEGORIES, size=total_tickets, p=cat_probs)
@@ -405,14 +550,12 @@ def generate_complaints(
     sup_probs = [0.45, 0.28, 0.19, 0.08]
     support_channels = rng.choice(SUPPORT_CHANNELS, size=total_tickets, p=sup_probs)
 
-    # Resolution status & speed
     resolve_prob = _sigmoid(1.9 - 0.55 * np.maximum(ticket_dissat, 0.0))
     is_resolved = (rng.random(total_tickets) < resolve_prob).astype(int)
 
     res_scale = 2.3 + 1.5 * np.maximum(ticket_dissat, 0.0) + 4.5 * (1 - is_resolved)
     resolution_days = np.clip(np.round(rng.gamma(shape=1.6, scale=res_scale)).astype(int), 1, 35)
 
-    # CSAT (1-5)
     sat_mean = 4.2 - 1.5 * (1 - is_resolved) - 0.06 * resolution_days - 0.25 * np.maximum(ticket_dissat, 0.0)
     satisfaction_score = np.clip(np.round(sat_mean + rng.normal(0.0, 0.75, size=total_tickets)), 1, 5).astype(int)
 
@@ -437,40 +580,48 @@ def generate_complaints(
 
 def generate_churn_labels(
     customers_df: pd.DataFrame,
-    q4_vs_q3_tx_ratio: np.ndarray,
+    tx_ols_slopes: np.ndarray,
+    login_ols_slopes: np.ndarray,
     total_complaints: np.ndarray,
     unresolved_complaints: np.ndarray,
     total_failed_tx: np.ndarray,
     rng: np.random.Generator,
 ) -> np.ndarray:
     """
-    Forward causal logistic model for customer churn (~20-21% churn rate).
-    Combines demographic risk, account structure, behavioral decline, and
-    service friction with natural stochastic noise so ML models learn genuine
-    patterns without artificial data leakage.
+    Forward causal logistic model for Q1 2026 churn (~18-20% overall churn rate).
+
+    Key business logic:
+      - More products (`products_number`) MONOTONICALLY REDUCES churn (higher switching cost).
+      - Longer `tenure` & `active_member == 1` reduce churn.
+      - Negative full-year OLS activity/login slope (declining engagement) strongly raises churn.
+      - Unresolved complaints & failed transactions raise churn.
+      - Natural Gaussian noise (`sd = 0.55`) preserves realistic class overlap (no data leakage).
     """
     age = customers_df["age"].to_numpy()
+    tenure = customers_df["tenure"].to_numpy()
     active = customers_df["active_member"].to_numpy()
     products = customers_df["products_number"].to_numpy()
     country = customers_df["country"].to_numpy()
-    balance = customers_df["balance"].to_numpy()
     credit_score = customers_df["credit_score"].to_numpy()
 
-    # Log-odds score
+    # Negative slope means declining engagement -> positive risk contribution
+    tx_decline_risk = np.clip(-tx_ols_slopes, -0.10, 0.25)
+    login_decline_risk = np.clip(-login_ols_slopes, -0.10, 0.25)
+
     logit = (
-        -2.55
-        + 0.055 * (age - 39.0)
-        - 0.0012 * np.maximum(age - 62.0, 0.0) ** 2
-        - 0.85 * active
-        + 0.45 * (country == "Germany")
-        - 0.55 * (products == 2)
-        + 1.55 * (products >= 3)
-        + 0.22 * (balance > 100_000.0)
-        - 0.0018 * (credit_score - 650.0)
-        + 1.65 * np.clip(1.0 - q4_vs_q3_tx_ratio, -0.5, 1.0)
+        -1.25
+        + 0.032 * (age - 39.0)
+        - 0.0010 * np.maximum(age - 62.0, 0.0) ** 2
+        - 0.08 * tenure
+        - 0.90 * active
+        - 0.62 * (products - 1)  # Monotonic reduction: 1 SP highest churn -> 4 SP lowest churn
+        + 0.30 * (country == "Germany")
+        - 0.0018 * (credit_score - 620.0)
+        + 8.5 * tx_decline_risk
+        + 5.5 * login_decline_risk
         + 0.42 * np.minimum(total_complaints, 4)
-        + 0.75 * np.minimum(unresolved_complaints, 3)
-        + 0.08 * np.minimum(total_failed_tx, 6)
+        + 0.78 * np.minimum(unresolved_complaints, 3)
+        + 0.07 * np.minimum(total_failed_tx, 6)
         + rng.normal(0.0, 0.55, size=len(customers_df))
     )
     churn_prob = _sigmoid(logit)
@@ -484,9 +635,8 @@ def inject_raw_defects(
     rng: np.random.Generator,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict]:
     """
-    Inject controlled, realistic ingestion defects (~1-3%) across all three raw tables
-    for Module 3 (Data Cleaning), including invalid ages, negative balances, missing values,
-    inconsistent categories, outliers, and duplicates.
+    Inject controlled raw ingestion defects (~1-3%) across all three raw tables
+    for Module 3 (Data Cleaning) before/after documentation.
     """
     defect_log: dict = {}
 
@@ -495,26 +645,21 @@ def inject_raw_defects(
     cust["credit_score"] = cust["credit_score"].astype(float)
     n_p = len(cust)
 
-    # 0.4% invalid age (negative, under-18, or >110)
     bad_age_idx = rng.choice(n_p, size=int(0.004 * n_p), replace=False)
     half_a = len(bad_age_idx) // 2
     cust.loc[bad_age_idx[:half_a], "age"] = rng.choice([-5, 0, 8, 12, 15], size=half_a)
     cust.loc[bad_age_idx[half_a:], "age"] = rng.integers(115, 155, size=len(bad_age_idx) - half_a)
 
-    # 0.5% negative balance (sign/overdraft ETL glitch)
     pos_bal_idx = cust.index[cust["balance"] > 0].to_numpy()
     neg_bal_idx = rng.choice(pos_bal_idx, size=int(0.005 * n_p), replace=False)
     cust.loc[neg_bal_idx, "balance"] = -cust.loc[neg_bal_idx, "balance"]
 
-    # 1.5% missing email
     miss_email_idx = rng.choice(n_p, size=int(0.015 * n_p), replace=False)
     cust.loc[miss_email_idx, "email"] = np.nan
 
-    # 1.0% missing credit_score
     miss_cs_idx = rng.choice(n_p, size=int(0.010 * n_p), replace=False)
     cust.loc[miss_cs_idx, "credit_score"] = np.nan
 
-    # 2.0% inconsistent preferred_channel formatting
     dirty_ch_idx = rng.choice(n_p, size=int(0.020 * n_p), replace=False)
     dirty_ch_map = {
         "Mobile App": ["mobile_app", "MOBILE APP", "Mobile app ", "app"],
@@ -526,7 +671,6 @@ def inject_raw_defects(
         variants = dirty_ch_map[val]
         cust.at[idx, "preferred_channel"] = variants[rng.integers(0, len(variants))]
 
-    # 1.0% inconsistent country formatting
     dirty_ctry_idx = rng.choice(n_p, size=int(0.010 * n_p), replace=False)
     dirty_ctry_map = {
         "France": ["france", "FRANCE", "France ", "FR"],
@@ -538,7 +682,6 @@ def inject_raw_defects(
         variants = dirty_ctry_map[val]
         cust.at[idx, "country"] = variants[rng.integers(0, len(variants))]
 
-    # 0.5% duplicate customer rows
     dup_p_idx = rng.choice(n_p, size=int(0.005 * n_p), replace=False)
     cust = pd.concat([cust, cust.iloc[dup_p_idx]], ignore_index=True)
 
@@ -629,25 +772,26 @@ def main() -> None:
     RAW_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(SEED)
 
-    print(f"[1/5] Generating {N_CUSTOMERS:,} standalone customer profiles from scratch ...")
-    customers_df, channel_probs, latent_dissat = generate_customers_base(N_CUSTOMERS, rng)
+    print(f"[1/5] Generating {N_CUSTOMERS:,} domain-calibrated EU customer profiles ...")
+    customers_df, channel_probs, latent_dissat, open_date_objs = generate_customers_base(N_CUSTOMERS, rng)
 
-    print("[2/5] Generating 12-month behavioral & transactional history (120,000 rows) ...")
-    monthly_df, last_tx_dates, total_failed_tx, q4_vs_q3_ratio = generate_monthly_behavior(
-        customers_df, channel_probs, latent_dissat, rng
+    print("[2/5] Generating country-seasonal 12-month behavioral history (respecting open dates) ...")
+    monthly_df, last_tx_dates, total_failed_tx, tx_ols_slopes, login_ols_slopes = generate_monthly_behavior(
+        customers_df, channel_probs, latent_dissat, open_date_objs, rng
     )
     customers_df["last_tx_date"] = last_tx_dates
 
-    print("[3/5] Generating customer service complaint tickets ...")
+    print("[3/5] Generating customer service complaint tickets (strictly >= open dates) ...")
     complaints_df, total_complaints, unresolved_complaints = generate_complaints(
-        customers_df, total_failed_tx, latent_dissat, rng
+        customers_df, total_failed_tx, latent_dissat, open_date_objs, rng
     )
     print(f"      Generated {len(complaints_df):,} clean complaint tickets.")
 
-    print("[4/5] Sampling forward causal churn labels ...")
+    print("[4/5] Sampling forward causal Q1-2026 churn labels ...")
     customers_df["churn"] = generate_churn_labels(
         customers_df,
-        q4_vs_q3_ratio,
+        tx_ols_slopes,
+        login_ols_slopes,
         total_complaints,
         unresolved_complaints,
         total_failed_tx,
@@ -655,6 +799,14 @@ def main() -> None:
     )
     churn_rate = customers_df["churn"].mean() * 100
     print(f"      Generated churn rate: {churn_rate:.2f}% ({customers_df['churn'].sum():,} churned).")
+
+    # Strict temporal integrity check BEFORE defect injection
+    open_ym = dict(zip(customers_df["customer_id"], customers_df["account_open_date"].str[:7]))
+    open_dt = dict(zip(customers_df["customer_id"], customers_df["account_open_date"]))
+    assert (monthly_df["year_month"] >= monthly_df["customer_id"].map(open_ym)).all(), "Temporal bug in monthly_behavior!"
+    assert (customers_df["last_tx_date"] >= customers_df["account_open_date"]).all(), "Temporal bug in last_tx_date!"
+    assert (complaints_df["complaint_date"] >= complaints_df["customer_id"].map(open_dt)).all(), "Temporal bug in complaints!"
+    print("      Temporal integrity assertions: PASS (0 pre-open transactions/complaints).")
 
     print("[5/5] Injecting realistic raw ingestion defects (1-3%) & saving CSVs ...")
     cust_raw, mon_raw, comp_raw, defect_log = inject_raw_defects(
@@ -669,7 +821,7 @@ def main() -> None:
     mon_raw.to_csv(m_path, index=False)
     comp_raw.to_csv(t_path, index=False)
 
-    print("\n=== Standalone Synthetic Generation Complete ===")
+    print("\n=== Standalone Synthetic Generation (v2) Complete ===")
     for name, path, df in [
         ("customers_raw.csv", c_main_path, cust_raw),
         ("monthly_behavior_raw.csv", m_path, mon_raw),
@@ -677,12 +829,6 @@ def main() -> None:
     ]:
         size_mb = os.path.getsize(path) / (1024 * 1024)
         print(f"  - {name:30s} | {len(df):>7,} rows x {df.shape[1]:>2} cols | {size_mb:.2f} MB")
-
-    print("\n=== Injected Raw Defects Summary (for Module 3 Data Cleaning) ===")
-    for tbl, stats in defect_log.items():
-        print(f"  [{tbl}]")
-        for k, v in stats.items():
-            print(f"    * {k}: {v:,}")
 
 
 if __name__ == "__main__":
