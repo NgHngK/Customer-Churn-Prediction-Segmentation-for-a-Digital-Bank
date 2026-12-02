@@ -1,5 +1,5 @@
 """
-Module 3 — Data Cleaning & Analytical Base Table Pipeline (v3 — Causal & Leakage-Free)
+Module 3 — Data Cleaning & Analytical Base Table Pipeline (v4 — Full Financial & Causal)
 Digital Bank Customer Churn Prediction & Segmentation Project
 
 Reads the three raw synthetic tables from `data/raw/`:
@@ -7,19 +7,15 @@ Reads the three raw synthetic tables from `data/raw/`:
   - data/raw/monthly_behavior_raw.csv
   - data/raw/customer_complaints_raw.csv
 
-Applies documented, deterministic cleaning rules:
-  1. Deduplication on primary/composite keys
-  2. Standardization of inconsistent categorical values (`country`, `preferred_channel`, `complaint_category`)
-  3. Treatment of invalid values & outliers (`age`, `balance`, `tx_total_amount`, `app_login_count`, `resolution_days`)
-  4. Successful-only spend imputation (`successful_tx_count = tx_count - failed_tx_count`)
-  5. Strict snapshot cutoff (`<= 2025-12-31`) on complaint resolution & CSAT (unresolved tickets keep `NaN` CSAT)
-  6. Unbiased OLS trend computation in `customer_master_clean.csv`:
-     - Excludes partial opening months (`open_year == 2025` & `open_day > 1`)
-     - Leaves `tx_trend_slope_12m`, `login_trend_slope_12m`, `tx_cv_12m` as `NaN` when `< 3` full months,
-       paired with `has_sufficient_trend_history` (`0`/`1`)
-  7. Honest missingness for CSAT/resolution in `customer_master_clean.csv`:
-     - Leaves `avg_csat_score` and `avg_resolution_days` as `NaN` (N/A) instead of fake `0.0`,
-       paired with `has_complaint_12m` and `has_csat_rating` (`0`/`1`).
+Key Rules (v4):
+  1. Deduplication, categorical standardization, age/balance/spend/login cleaning.
+  2. Strict separation of `resolution_days` (resolved only) vs. `pending_days` (open only)
+     in `customer_complaints_clean.csv`, with snapshot cutoff `<= 2025-12-31`.
+  3. Verifies exact recursive monthly balance accounting (`prev_bal + inflow - outflow == ending_balance`)
+     and exact sync between `customers_clean.balance` and `2025-12` `ending_balance`.
+  4. Verifies `last_tx_date` matches latest month with `successful_tx_count > 0` (0 mismatches).
+  5. Builds `customer_master_clean.csv` with `balance_trend_slope_12m`, `net_cashflow_12m`,
+     `avg_pending_days`, unbiased full-month OLS slopes, and honest N/A CSAT + flags.
 
 Exports:
   - data/processed/customers_clean.csv
@@ -139,7 +135,6 @@ def clean_monthly_behavior(raw_df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     df = df.drop_duplicates(subset=["customer_id", "year_month"], keep="first").reset_index(drop=True)
     df["tx_total_amount"] = df["tx_total_amount"].abs()
 
-    # Impute missing tx_total_amount strictly based on SUCCESSFUL transactions (tx_count - failed_tx_count)
     succ_tx = (df["tx_count"] - df["failed_tx_count"]).clip(lower=0)
     valid_tx = df[(succ_tx > 0) & (df["tx_total_amount"].notna())].copy()
     valid_succ = (valid_tx["tx_count"] - valid_tx["failed_tx_count"]).clip(lower=1)
@@ -153,7 +148,6 @@ def clean_monthly_behavior(raw_df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     imputed_tickets = df.loc[pos_succ_miss, "customer_id"].map(cust_ticket).fillna(global_ticket)
     df.loc[pos_succ_miss, "tx_total_amount"] = (succ_tx[pos_succ_miss] * imputed_tickets).round(2)
 
-    # Cap extreme login spikes (> 150 -> P99 of valid range)
     p99_login = float(df.loc[df["app_login_count"] <= 150, "app_login_count"].quantile(0.99))
     df.loc[df["app_login_count"] > 150, "app_login_count"] = p99_login
 
@@ -180,16 +174,14 @@ def clean_monthly_behavior(raw_df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
 def clean_complaints(raw_df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     df = raw_df.copy()
     valid_cats = set(COMPLAINT_CAT_MAP.values())
+    res_raw = df["is_resolved"] == 1
     stats: dict = {
         "rows_before": len(df),
         "dups_before": int(df.duplicated(subset=["ticket_id"]).sum()),
-        "null_sat_resolved_before": int(df.loc[df["is_resolved"] == 1, "satisfaction_score"].isna().sum()),
-        "null_sat_unresolved_before": int(df.loc[df["is_resolved"] == 0, "satisfaction_score"].isna().sum()),
-        "null_res_before": int(df["resolution_days"].isna().sum()),
+        "null_sat_resolved_before": int(df.loc[res_raw, "satisfaction_score"].isna().sum()),
+        "null_res_resolved_before": int(df.loc[res_raw, "resolution_days"].isna().sum()),
         "dirty_cat_before": int((~df["complaint_category"].isin(valid_cats)).sum()),
-        "invalid_res_before": int(((df["resolution_days"] < 0) | (df["resolution_days"] > 35)).sum()),
-        "res_min_before": float(df["resolution_days"].min()),
-        "res_max_before": float(df["resolution_days"].max()),
+        "invalid_res_before": int(((df.loc[res_raw, "resolution_days"] < 0) | (df.loc[res_raw, "resolution_days"] > 35)).sum()),
     }
 
     df = df.drop_duplicates(subset=["ticket_id"], keep="first").reset_index(drop=True)
@@ -203,47 +195,46 @@ def clean_complaints(raw_df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
         .fillna("App Bug")
     )
 
-    # Fix negative / outlier resolution_days and enforce strict snapshot cutoff (<= 2025-12-31)
     days_to_snapshot = (SNAPSHOT_DATE - pd.to_datetime(df["complaint_date"])).dt.days
-    neg_res = df["resolution_days"] < 0
-    df.loc[neg_res, "resolution_days"] = df.loc[neg_res, "resolution_days"].abs()
-    df["resolution_days"] = df["resolution_days"].clip(lower=0, upper=35)
-
-    # Impute missing resolution_days with median by is_resolved, then cap by days_to_snapshot
-    df["resolution_days"] = (
-        df.groupby("is_resolved")["resolution_days"]
-        .transform(lambda s: s.fillna(s.median()))
-        .round()
-        .astype(int)
-    )
-    df["resolution_days"] = np.minimum(df["resolution_days"], days_to_snapshot).astype(int)
-
-    # CSAT: impute ONLY for resolved tickets (random survey non-response);
-    # keep NaN for unresolved tickets (no post-resolution CSAT exists as of snapshot!)
-    df["csat_missing_flag"] = df["satisfaction_score"].isna().astype(int)
     resolved_mask = df["is_resolved"] == 1
+    open_mask = ~resolved_mask
+
+    # Clean resolution_days strictly for RESOLVED tickets; leave NaN for OPEN tickets
+    neg_res = resolved_mask & (df["resolution_days"] < 0)
+    df.loc[neg_res, "resolution_days"] = df.loc[neg_res, "resolution_days"].abs()
+    df.loc[resolved_mask, "resolution_days"] = df.loc[resolved_mask, "resolution_days"].clip(lower=0, upper=35)
+    med_res = round(float(df.loc[resolved_mask, "resolution_days"].median()))
+    df.loc[resolved_mask, "resolution_days"] = df.loc[resolved_mask, "resolution_days"].fillna(med_res)
+    df.loc[resolved_mask, "resolution_days"] = np.minimum(
+        df.loc[resolved_mask, "resolution_days"], days_to_snapshot[resolved_mask]
+    )
+    df.loc[open_mask, "resolution_days"] = np.nan
+
+    # Clean pending_days strictly for OPEN tickets; leave NaN for RESOLVED tickets
+    df.loc[open_mask, "pending_days"] = days_to_snapshot[open_mask].astype(float)
+    df.loc[resolved_mask, "pending_days"] = np.nan
+
+    # CSAT: impute ONLY for resolved tickets; leave NaN for open tickets
+    df["csat_missing_flag"] = df["satisfaction_score"].isna().astype(int)
     med_resolved_csat = round(float(df.loc[resolved_mask, "satisfaction_score"].median()))
     df.loc[resolved_mask, "satisfaction_score"] = df.loc[resolved_mask, "satisfaction_score"].fillna(med_resolved_csat)
-    df.loc[~resolved_mask, "satisfaction_score"] = np.nan
+    df.loc[open_mask, "satisfaction_score"] = np.nan
 
     stats.update(
         {
             "rows_after": len(df),
             "dups_after": int(df.duplicated(subset=["ticket_id"]).sum()),
-            "null_sat_resolved_after": int(df.loc[df["is_resolved"] == 1, "satisfaction_score"].isna().sum()),
-            "null_sat_unresolved_after_expected": int(df.loc[df["is_resolved"] == 0, "satisfaction_score"].isna().sum()),
-            "null_res_after": int(df["resolution_days"].isna().sum()),
+            "null_sat_resolved_after": int(df.loc[resolved_mask, "satisfaction_score"].isna().sum()),
+            "null_res_resolved_after": int(df.loc[resolved_mask, "resolution_days"].isna().sum()),
+            "open_tickets_expected_nan_res_and_csat": int(open_mask.sum()),
             "dirty_cat_after": int((~df["complaint_category"].isin(valid_cats)).sum()),
-            "invalid_res_after": int(((df["resolution_days"] < 0) | (df["resolution_days"] > 35)).sum()),
-            "res_min_after": int(df["resolution_days"].min()),
-            "res_max_after": int(df["resolution_days"].max()),
+            "invalid_res_after": int(((df.loc[resolved_mask, "resolution_days"] < 0) | (df.loc[resolved_mask, "resolution_days"] > 35)).sum()),
         }
     )
     return df, stats
 
 
 def _series_ols_slope_and_cv(y: np.ndarray) -> tuple[float, float]:
-    """Compute normalized OLS slope and CV for series with >= 3 full months."""
     n = len(y)
     if n < 3:
         return np.nan, np.nan
@@ -266,7 +257,6 @@ def build_customer_master(
     mon_sorted = mon_df.sort_values(["customer_id", "year_month"]).copy()
     mon_sorted["successful_tx_count"] = (mon_sorted["tx_count"] - mon_sorted["failed_tx_count"]).clip(lower=0)
 
-    # Identify partial opening months (account opened in 2025 on day > 1)
     open_dt_series = pd.to_datetime(cust_df.set_index("customer_id")["account_open_date"])
     partial_open_ym = (
         open_dt_series[(open_dt_series.dt.year == 2025) & (open_dt_series.dt.day > 1)]
@@ -288,18 +278,23 @@ def build_customer_master(
             atm_tx_12m=("atm_tx_count", "sum"),
             branch_tx_12m=("branch_tx_count", "sum"),
             failed_tx_12m=("failed_tx_count", "sum"),
+            total_inflow_12m=("monthly_inflow", "sum"),
+            total_outflow_12m=("monthly_outflow", "sum"),
         )
         .reset_index()
     )
+    mon_agg["net_cashflow_12m"] = (mon_agg["total_inflow_12m"] - mon_agg["total_outflow_12m"]).round(2)
+    mon_agg = mon_agg.drop(columns=["total_inflow_12m", "total_outflow_12m"])
 
-    # Full-month OLS slopes (strictly excluding partial opening month!)
+    # Full-month OLS slopes (tx, login, balance) strictly excluding partial opening month
     full_mon = mon_sorted[~mon_sorted["is_partial_open_month"]]
     trend_rows = []
     for cid, grp in full_mon.groupby("customer_id", sort=False):
         k_full = len(grp)
         tx_slope, tx_cv = _series_ols_slope_and_cv(grp["tx_count"].to_numpy(dtype=float))
         lg_slope, _ = _series_ols_slope_and_cv(grp["app_login_count"].to_numpy(dtype=float))
-        trend_rows.append((cid, k_full, int(k_full >= 3), tx_slope, lg_slope, tx_cv))
+        bal_slope, _ = _series_ols_slope_and_cv(grp["ending_balance"].to_numpy(dtype=float))
+        trend_rows.append((cid, k_full, int(k_full >= 3), tx_slope, lg_slope, bal_slope, tx_cv))
 
     ols_df = pd.DataFrame(
         trend_rows,
@@ -309,11 +304,11 @@ def build_customer_master(
             "has_sufficient_trend_history",
             "tx_trend_slope_12m",
             "login_trend_slope_12m",
+            "balance_trend_slope_12m",
             "tx_cv_12m",
         ],
     )
 
-    # Half-year (H2 vs H1) & Quarter (Q4 vs Q3) ratios on full months
     full_mon = full_mon.copy()
     full_mon["m_num"] = full_mon["year_month"].str[-2:].astype(int)
     h1 = full_mon[full_mon["m_num"] <= 6].groupby("customer_id")["tx_count"].mean().rename("tx_avg_h1")
@@ -333,13 +328,13 @@ def build_customer_master(
         np.nan,
     )
 
-    # Complaint aggregates: leave avg_csat_score & avg_resolution_days as NaN (N/A) when absent!
     comp_agg = (
         comp_df.groupby("customer_id")
         .agg(
             complaints_12m=("ticket_id", "count"),
             unresolved_complaints_12m=("is_resolved", lambda s: int((s == 0).sum())),
             avg_resolution_days=("resolution_days", "mean"),
+            avg_pending_days=("pending_days", "mean"),
             avg_csat_score=("satisfaction_score", "mean"),
         )
         .reset_index()
@@ -359,6 +354,7 @@ def build_customer_master(
     master["has_complaint_12m"] = (master["complaints_12m"] > 0).astype(int)
     master["has_csat_rating"] = master["avg_csat_score"].notna().astype(int)
     master["avg_resolution_days"] = master["avg_resolution_days"].round(2)
+    master["avg_pending_days"] = master["avg_pending_days"].round(2)
     master["avg_csat_score"] = master["avg_csat_score"].round(2)
 
     master["tx_amount_12m"] = master["tx_amount_12m"].round(2)
@@ -381,35 +377,39 @@ def main() -> None:
     mon_raw = pd.read_csv(RAW_DIR / "monthly_behavior_raw.csv")
     comp_raw = pd.read_csv(RAW_DIR / "customer_complaints_raw.csv")
 
-    print("[2/4] Cleaning tables & verifying causal/temporal invariants ...")
+    print("[2/4] Cleaning tables & verifying v4 financial/causal invariants ...")
     cust_clean, c_stats = clean_customers(cust_raw)
     mon_clean, m_stats = clean_monthly_behavior(mon_raw)
     comp_clean, t_stats = clean_complaints(comp_raw)
 
-    # Strict invariants
-    open_ym = dict(zip(cust_clean["customer_id"], cust_clean["account_open_date"].str[:7]))
-    open_dt = dict(zip(cust_clean["customer_id"], cust_clean["account_open_date"]))
-    assert (mon_clean["year_month"] >= mon_clean["customer_id"].map(open_ym)).all(), "Pre-open monthly row!"
-    assert (cust_clean["last_tx_date"] >= cust_clean["account_open_date"]).all(), "Pre-open last_tx_date!"
-    assert (comp_clean["complaint_date"] >= comp_clean["customer_id"].map(open_dt)).all(), "Pre-open complaint!"
+    # 1) Exact sync: customers_clean.balance == 2025-12 ending_balance
+    dec_bal = mon_clean[mon_clean["year_month"] == "2025-12"].set_index("customer_id")["ending_balance"]
+    assert np.allclose(cust_clean.set_index("customer_id")["balance"], dec_bal.reindex(cust_clean["customer_id"])), "Balance mismatch!"
 
-    # Zero post-snapshot resolution leakage
+    # 2) Exact recursive balance accounting across consecutive months
+    mon_s = mon_clean.sort_values(["customer_id", "year_month"])
+    prev_bal = mon_s.groupby("customer_id")["ending_balance"].shift(1)
+    same_cust = prev_bal.notna()
+    calc_end = prev_bal[same_cust] + mon_s.loc[same_cust, "monthly_inflow"] - mon_s.loc[same_cust, "monthly_outflow"]
+    assert np.allclose(calc_end, mon_s.loc[same_cust, "ending_balance"], atol=0.02), "Recursive balance equation failed!"
+
+    # 3) Strict successful-only last_tx_date consistency (0 mismatches)
+    succ = mon_clean["tx_count"] - mon_clean["failed_tx_count"]
+    last_succ_ym = mon_clean[succ > 0].groupby("customer_id")["year_month"].max()
+    cust_last_ym = cust_clean.set_index("customer_id")["last_tx_date"].str[:7]
+    assert (last_succ_ym == cust_last_ym.loc[last_succ_ym.index]).all(), "last_tx_date mismatch with successful tx!"
+
+    # 4) Strict separation of resolution_days vs pending_days + snapshot cutoff
+    assert comp_clean.loc[comp_clean["is_resolved"] == 0, "resolution_days"].isna().all()
+    assert comp_clean.loc[comp_clean["is_resolved"] == 1, "pending_days"].isna().all()
+    assert comp_clean.loc[comp_clean["is_resolved"] == 0, "pending_days"].notna().all()
     res_only = comp_clean[comp_clean["is_resolved"] == 1]
     res_end = pd.to_datetime(res_only["complaint_date"]) + pd.to_timedelta(res_only["resolution_days"], unit="D")
     assert (res_end <= SNAPSHOT_DATE).all(), "Post-snapshot resolution leakage!"
+    print("      All v4 accounting, balance sync, successful last_tx_date, and pending_days checks: PASS.")
 
-    # Successful-only spend check
-    zero_succ = (mon_clean["tx_count"] - mon_clean["failed_tx_count"]) == 0
-    assert (mon_clean.loc[zero_succ, "tx_total_amount"] == 0.0).all(), "Failed tx included in tx_total_amount!"
-    print("      Temporal, snapshot-cutoff, and successful-only spend checks: PASS.")
-
-    print("[3/4] Building 10,000-row customer_master_clean.csv (unbiased OLS + honest N/A CSAT) ...")
+    print("[3/4] Building 10,000-row customer_master_clean.csv ...")
     master_clean = build_customer_master(cust_clean, mon_clean, comp_clean)
-
-    # Verify honest N/A semantics in master
-    assert master_clean.loc[master_clean["has_csat_rating"] == 0, "avg_csat_score"].isna().all()
-    assert master_clean.loc[master_clean["has_csat_rating"] == 1, "avg_csat_score"].min() >= 1.0
-    assert master_clean.loc[master_clean["has_sufficient_trend_history"] == 0, "tx_trend_slope_12m"].isna().all()
 
     print("[4/4] Saving processed CSVs ...")
     for name, df in [

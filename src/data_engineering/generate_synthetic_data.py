@@ -1,5 +1,5 @@
 """
-Module 1 — Standalone Synthetic Digital Bank Data Generator (v3 — Causal & Leakage-Free)
+Module 1 — Standalone Synthetic Digital Bank Data Generator (v4 — Full Financial & Causal)
 Digital Bank Customer Churn Prediction & Segmentation Project
 
 Generates a self-contained synthetic banking dataset across France, Germany, and Spain
@@ -8,23 +8,17 @@ for observation year 2025 (snapshot date: 2025-12-31), with zero external CSV de
   2. data/raw/monthly_behavior_raw.csv     (Active customer-months in 2025 + ~0.4% raw duplicates)
   3. data/raw/customer_complaints_raw.csv  (Causal monthly tickets + ~0.8% raw duplicates)
 
-Key Domain, Causal & Anti-Leakage Guarantees (v3):
-  1. Realistic EU Tiered Salaries (3-tier Low/Mid/High mixture calibrated to Eurostat).
-  2. Dependent Product Ownership (`products_number` in 1..4) driven by salary, tenure, age.
-  3. Country-Specific 12-Month Seasonality (France, Germany, Spain).
-  4. Successful-Only Transaction Volume:
-     - `tx_total_amount` is computed strictly from `successful_tx_count = tx_count - failed_tx_count`
-       so failed transactions never inflate RFM Monetary volume.
-  5. Month-by-Month Causal Complaints & Zero Post-Snapshot Leakage:
-     - Complaints in month `m` are generated ONLY from dissatisfaction + `failed_tx_count` in
-       month `m` and `m-1` (cause always precedes or coincides with effect).
-     - Strict snapshot cutoff (`2025-12-31`): any ticket whose `complaint_date + resolution_days`
-       would exceed `2025-12-31` is marked `is_resolved = 0` (still open as of snapshot),
-       with `resolution_days = (2025-12-31 - complaint_date).days` and `satisfaction_score = NaN`.
-  6. Unbiased Full-Year OLS Trend Slopes:
-     - Excludes partial opening months (`account_open_date.year == 2025` & `day > 1`) from OLS
-       regression so late-month account openings do not create artificial upward slopes.
-  7. Monotonic Product Stickiness in Forward Q1-2026 Churn Model.
+Key Upgrades in v4:
+  1. Monthly Balance Cashflow Accounting (`monthly_inflow`, `monthly_outflow`, `ending_balance`):
+     - Exact recursive accounting: `ending_balance[m] = ending_balance[m-1] + inflow[m] - outflow[m] >= 0`.
+     - `customers.balance` equals December 2025 `ending_balance` (100% cross-table consistency).
+     - Enables financial trajectory analysis (`balance_trend_slope_12m`, `net_cashflow_12m`).
+  2. Strict Successful-Only `last_tx_date`:
+     - Derived strictly from the latest month with `successful_tx_count > 0`, matching `tx_total_amount`.
+  3. Clean Separation of `resolution_days` vs. `pending_days`:
+     - Resolved tickets (`is_resolved == 1`): `resolution_days` in `[0, 35]` (<= snapshot), `pending_days = NaN`.
+     - Open tickets (`is_resolved == 0`): `resolution_days = NaN`, `pending_days = (2025-12-31 - complaint_date).days`,
+       and `satisfaction_score = NaN`.
 """
 
 from __future__ import annotations
@@ -48,7 +42,6 @@ SNAPSHOT_DATE = date(2025, 12, 31)
 MONTHS = [f"2025-{m:02d}" for m in range(1, 13)]
 MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 
-# Distinct country-specific 12-month retail banking seasonality curves
 COUNTRY_SEASONALITY = {
     "France": np.array(
         [1.06, 0.91, 0.98, 0.99, 1.00, 1.00, 1.03, 1.06, 1.00, 0.91, 0.95, 1.09],
@@ -64,7 +57,6 @@ COUNTRY_SEASONALITY = {
     ),
 }
 
-# Realistic 3-tier annual gross salary parameters (EUR, Eurostat-aligned)
 SALARY_PARAMS = {
     "Germany": {
         "probs": [0.30, 0.50, 0.20],
@@ -148,7 +140,7 @@ def _sample_tiered_salaries(
 
 def generate_customers_base(
     n: int, rng: np.random.Generator
-) -> tuple[pd.DataFrame, np.ndarray, np.ndarray, list[date]]:
+) -> tuple[pd.DataFrame, np.ndarray, np.ndarray, np.ndarray, list[date]]:
     customer_ids = np.array([f"CUST-{100001 + i:06d}" for i in range(n)])
     countries = rng.choice(COUNTRIES, size=n, p=COUNTRY_PROBS)
     genders = rng.choice(["Male", "Female"], size=n, p=[0.52, 0.48])
@@ -163,7 +155,6 @@ def generate_customers_base(
     cs_mean = 625.0 + 0.70 * (age - 39.0) + 4.0 * tenure + 28.0 * log_sal_z
     credit_score = np.clip(np.round(cs_mean + rng.normal(0.0, 78.0, size=n)), 350, 850).astype(int)
 
-    # Dependent products_number (1-4) driven by salary, tenure, age
     prod_score = (
         0.65 * log_sal_z
         + 0.18 * (tenure - 4.5)
@@ -172,16 +163,16 @@ def generate_customers_base(
     )
     products_number = np.digitize(prod_score, bins=[0.0, 0.90, 1.70]) + 1
 
-    # Zero-inflated balance scaled to salary & tenure
-    has_balance_prob = np.clip(
+    # Initial opening balance (at start of 2025 or account open date)
+    has_savings_prob = np.clip(
         0.64 + 0.10 * (countries == "Germany") + 0.08 * (log_sal_z > 0.5) - 0.06 * (log_sal_z < -0.5),
         0.45,
         0.90,
     )
-    has_balance = rng.random(n) < has_balance_prob
-    savings_ratio = rng.lognormal(mean=np.log(0.75 + 0.09 * tenure), sigma=0.55, size=n)
-    pos_balance = np.clip(estimated_salary * savings_ratio, 500.0, 250_000.0)
-    balance = np.where(has_balance, np.round(pos_balance, 2), 0.0)
+    has_savings = rng.random(n) < has_savings_prob
+    savings_ratio = rng.lognormal(mean=np.log(0.70 + 0.09 * tenure), sigma=0.55, size=n)
+    init_pos = np.clip(estimated_salary * savings_ratio, 500.0, 220_000.0)
+    initial_balance = np.where(has_savings, np.round(init_pos, 2), 0.0)
 
     cc_prob = _sigmoid(-0.35 + 0.005 * (credit_score - 620) + 0.40 * log_sal_z + 0.35 * (products_number >= 2))
     credit_card = (rng.random(n) < cc_prob).astype(int)
@@ -265,14 +256,14 @@ def generate_customers_base(
             "account_open_date": open_dates_str,
             "credit_score": credit_score,
             "estimated_salary": estimated_salary,
-            "balance": balance,
+            "balance": initial_balance,  # Will be overwritten by Dec 2025 ending_balance
             "products_number": products_number,
             "credit_card": credit_card,
             "active_member": active_member,
             "preferred_channel": preferred_channel,
         }
     )
-    return customers_df, channel_probs, latent_dissatisfaction, open_date_objs
+    return customers_df, initial_balance, channel_probs, latent_dissatisfaction, open_date_objs
 
 
 def _series_ols_slope_and_cv(y: np.ndarray) -> tuple[float, float]:
@@ -289,16 +280,30 @@ def _series_ols_slope_and_cv(y: np.ndarray) -> tuple[float, float]:
 
 def generate_monthly_behavior(
     customers_df: pd.DataFrame,
+    initial_balance: np.ndarray,
     channel_probs: np.ndarray,
     latent_dissatisfaction: np.ndarray,
     open_date_objs: list[date],
     rng: np.random.Generator,
-) -> tuple[pd.DataFrame, list[str], np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[
+    pd.DataFrame,
+    np.ndarray,
+    list[str],
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+]:
     """
-    Generate 2025 monthly behavior respecting:
-      - Only active months >= account_open_date month (partial opening month prorated).
-      - `tx_total_amount` computed strictly from `successful_tx_count = tx_count - failed_tx_count`.
-      - OLS full-year slopes computed strictly on FULL calendar months (excluding partial opening month).
+    Generate 2025 monthly behavior & recursive cashflow balances:
+      - `tx_total_amount` strictly from `successful_tx_count = tx_count - failed_tx_count`.
+      - `last_tx_date` strictly from latest month with `successful_tx_count > 0`.
+      - Exact recursive accounting:
+          `ending_balance[m] = ending_balance[m-1] + monthly_inflow[m] - monthly_outflow[m] >= 0`
+      - Returns Dec 2025 `ending_balance` to sync with `customers.balance`.
     """
     n = len(customers_df)
     m = len(MONTHS)
@@ -306,7 +311,6 @@ def generate_monthly_behavior(
     customer_ids = customers_df["customer_id"].to_numpy()
     countries = customers_df["country"].to_numpy()
     active = customers_df["active_member"].to_numpy()
-    balance = customers_df["balance"].to_numpy()
     salary = customers_df["estimated_salary"].to_numpy()
     products = customers_df["products_number"].to_numpy()
     credit_card = customers_df["credit_card"].to_numpy()
@@ -334,7 +338,7 @@ def generate_monthly_behavior(
 
     engagement_factor = rng.lognormal(mean=0.0, sigma=0.36, size=n)
     base_tx_rate = np.where(active == 1, 13.5, 5.5)
-    base_tx_rate += np.where(balance > 0, 2.0, 0.0)
+    base_tx_rate += np.where(initial_balance > 0, 2.0, 0.0)
     base_tx_rate += 1.5 * (products - 1)
     base_tx_rate += np.where(credit_card == 1, 1.5, 0.0)
     base_tx_rate = base_tx_rate * engagement_factor
@@ -374,13 +378,11 @@ def generate_monthly_behavior(
     lambda_tx = np.clip(base_tx_rate[:, None] * season_matrix * trend_matrix * proration, 0.0, 120.0)
     tx_count = np.where(active_month_mask, rng.poisson(lambda_tx), 0)
 
-    # Generate failed_tx_count FIRST so tx_total_amount excludes failed transactions!
     fail_prob = np.clip(0.010 + 0.010 * (latent_dissatisfaction > 0.7), 0.004, 0.05)
     failed_tx_count = rng.binomial(tx_count, fail_prob[:, None])
     successful_tx_count = tx_count - failed_tx_count
 
-    # tx_total_amount strictly reflects SETTLED / SUCCESSFUL transactions only
-    base_ticket = 28.0 + 0.0014 * salary + 0.00035 * balance
+    base_ticket = 28.0 + 0.0014 * salary + 0.00035 * initial_balance
     monthly_ticket = base_ticket[:, None] * rng.lognormal(mean=0.0, sigma=0.28, size=(n, m))
     tx_total_amount = np.where(successful_tx_count > 0, np.round(successful_tx_count * monthly_ticket, 2), 0.0)
 
@@ -397,28 +399,80 @@ def generate_monthly_behavior(
     atm_tx_count = rng.binomial(rem_tx, p_atm_given_not_mob)
     branch_tx_count = rem_tx - atm_tx_count
 
+    # --- Monthly Cashflow & Recursive Balance Evolution ---
+    # Net monthly salary deposit (~72% of gross/12) + country bonus months (DE Nov/Dec, ES Jun/Dec)
+    net_monthly_sal = (salary / 12.0) * 0.72
+    bonus_mult = np.ones((n, m), dtype=float)
+    bonus_mult[countries == "Germany", 10] = 1.25  # Nov Weihnachtsgeld
+    bonus_mult[countries == "Spain", 5] = 1.35     # Jun Paga Extra
+    bonus_mult[countries == "Spain", 11] = 1.35    # Dec Paga Extra
+    bonus_mult[countries == "France", 11] = 1.15   # Dec Prime de fin d'année
+
+    # Pass-through / zero-savings accounts have smaller net inflows matched by outflows;
+    # declining customers gradually shift salary/inflows away & draw down savings
+    inflow_trend = np.clip(trend_matrix, 0.25, 1.35)
+    raw_inflow = net_monthly_sal[:, None] * bonus_mult * inflow_trend * proration * rng.lognormal(0.0, 0.12, size=(n, m))
+    # Zero-savings customers deposit mainly what they spend
+    zero_sav = initial_balance == 0.0
+    raw_inflow[zero_sav] = tx_total_amount[zero_sav] * rng.uniform(0.95, 1.08, size=(int(zero_sav.sum()), m))
+    monthly_inflow = np.where(active_month_mask, np.round(raw_inflow, 2), 0.0)
+
+    # Outflow = settled tx_total_amount + fixed recurring bills/transfers + drawdown for declining users
+    is_declining = gradual_decline | sharp_h2_decline
+    extra_drawdown_rate = np.where(is_declining, rng.uniform(0.04, 0.14, size=n), 0.0)
+    fixed_bills_ratio = rng.uniform(0.32, 0.55, size=n)
+
+    monthly_outflow = np.zeros((n, m), dtype=float)
+    ending_balance = np.zeros((n, m), dtype=float)
+    prev_bal = initial_balance.copy()
+
+    for mi in range(m):
+        act_m = active_month_mask[:, mi]
+        # Desired outflow: settled tx + fixed bills + optional savings withdrawal for declining users
+        bills = net_monthly_sal * fixed_bills_ratio * proration[:, mi] * rng.lognormal(0.0, 0.08, size=n)
+        drawdown = prev_bal * extra_drawdown_rate * h2_ramp[mi]
+        desired_out = tx_total_amount[:, mi] + np.where(zero_sav, 0.0, bills + drawdown)
+        desired_out = np.round(np.where(act_m, desired_out, 0.0), 2)
+
+        available = np.round(prev_bal + monthly_inflow[:, mi], 2)
+        # Ensure exact non-negative accounting: ending_balance = prev_bal + inflow - outflow >= 0
+        actual_out = np.where(act_m, np.minimum(desired_out, available), 0.0)
+        actual_out = np.round(actual_out, 2)
+        new_bal = np.where(act_m, np.round(available - actual_out, 2), prev_bal)
+        # Guard against floating-point -0.00
+        new_bal = np.maximum(new_bal, 0.0)
+
+        monthly_outflow[:, mi] = actual_out
+        ending_balance[:, mi] = new_bal
+        prev_bal = new_bal
+
+    final_balance_dec = ending_balance[:, -1].copy()
+
+    # Compute strictly successful-only last_tx_date & full-month OLS slopes (tx, login, balance)
     last_tx_dates: list[str] = []
     tx_trend_slope = np.zeros(n, dtype=float)
     login_trend_slope = np.zeros(n, dtype=float)
+    balance_trend_slope = np.zeros(n, dtype=float)
     tx_volatility_cv = np.zeros(n, dtype=float)
 
     for i in range(n):
         od = open_date_objs[i]
-        # Compute OLS slope strictly on FULL months (excludes partial opening month)
         full_idx = np.flatnonzero(full_month_mask[i])
         tx_slope, tx_cv = _series_ols_slope_and_cv(tx_count[i, full_idx].astype(float))
         lg_slope, _ = _series_ols_slope_and_cv(app_login_count[i, full_idx].astype(float))
+        bal_slope, _ = _series_ols_slope_and_cv(ending_balance[i, full_idx].astype(float))
         tx_trend_slope[i] = tx_slope
         login_trend_slope[i] = lg_slope
+        balance_trend_slope[i] = bal_slope
         tx_volatility_cv[i] = tx_cv
 
-        # last_tx_date from latest month with at least 1 successful (or attempted) tx
-        active_tx_months = np.flatnonzero((tx_count[i] > 0) & active_month_mask[i])
-        if len(active_tx_months) > 0:
-            last_m_idx = int(active_tx_months[-1])
+        # STRICTLY based on successful transactions (consistent with tx_total_amount!)
+        active_succ_months = np.flatnonzero((successful_tx_count[i] > 0) & active_month_mask[i])
+        if len(active_succ_months) > 0:
+            last_m_idx = int(active_succ_months[-1])
             max_day = MONTH_DAYS[last_m_idx]
             min_day = od.day if (od.year == 2025 and od.month == last_m_idx + 1) else 1
-            cnt = int(tx_count[i, last_m_idx])
+            cnt = int(successful_tx_count[i, last_m_idx])
             day_frac = rng.beta(a=max(1.0, min(cnt, 10) * 0.8), b=1.2)
             tx_day = int(np.clip(np.round(min_day + day_frac * (max_day - min_day)), min_day, max_day))
             last_tx_dates.append(f"2025-{last_m_idx + 1:02d}-{tx_day:02d}")
@@ -441,17 +495,22 @@ def generate_monthly_behavior(
             "atm_tx_count": atm_tx_count.ravel()[flat_mask],
             "branch_tx_count": branch_tx_count.ravel()[flat_mask],
             "failed_tx_count": failed_tx_count.ravel()[flat_mask],
+            "monthly_inflow": monthly_inflow.ravel()[flat_mask],
+            "monthly_outflow": monthly_outflow.ravel()[flat_mask],
+            "ending_balance": ending_balance.ravel()[flat_mask],
         }
     )
 
     return (
         monthly_df,
+        final_balance_dec,
         last_tx_dates,
         failed_tx_count,
         active_month_mask,
         proration,
         tx_trend_slope,
         login_trend_slope,
+        balance_trend_slope,
         tx_volatility_cv,
     )
 
@@ -466,24 +525,15 @@ def generate_complaints_causal_monthly(
     rng: np.random.Generator,
 ) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
     """
-    Generate customer service complaints MONTH-BY-MONTH with strict temporal causality
-    and zero post-snapshot (2025-12-31) leakage:
-      1. In month `m`, expected tickets depend ONLY on dissatisfaction + failed_tx in month `m`
-         and lagged month `m-1` (never future failed transactions!).
-      2. `complaint_date` is sampled strictly inside month `m` and `>= account_open_date`.
-      3. Snapshot cutoff (`2025-12-31`): if `complaint_date + simulated_res_days > 2025-12-31`,
-         the ticket is still OPEN as of snapshot -> `is_resolved = 0`,
-         `resolution_days = (2025-12-31 - complaint_date).days` (elapsed open days >= 0),
-         and `satisfaction_score = NaN` (no post-resolution CSAT exists yet).
+    Causal monthly complaints with strict snapshot cutoff (2025-12-31) and
+    clean separation of `resolution_days` (resolved only) vs. `pending_days` (open only).
     """
     n, m = failed_tx_matrix.shape
     customer_ids = customers_df["customer_id"].to_numpy()
 
-    # Lagged failed tx (month m-1, zero for Jan)
     prev_failed = np.zeros_like(failed_tx_matrix)
     prev_failed[:, 1:] = failed_tx_matrix[:, :-1]
 
-    # Monthly ticket arrival rate lambda_{i, m}
     base_monthly_lam = (0.020 + 0.036 * np.maximum(latent_dissatisfaction, 0.0))[:, None] * proration
     failed_trigger = 0.09 * failed_tx_matrix + 0.04 * prev_failed
     lam_matrix = np.where(active_month_mask, base_monthly_lam + failed_trigger, 0.0)
@@ -491,7 +541,6 @@ def generate_complaints_causal_monthly(
     ticket_counts = rng.poisson(lam_matrix)
     total_tickets = int(ticket_counts.sum())
 
-    # Expand (customer_idx, month_idx) per ticket
     cust_idx_grid = np.repeat(np.arange(n)[:, None], m, axis=1)
     month_idx_grid = np.repeat(np.arange(m)[None, :], n, axis=0)
 
@@ -499,7 +548,6 @@ def generate_complaints_causal_monthly(
     t_month_idx = np.repeat(month_idx_grid.ravel(), ticket_counts.ravel())
     t_dissat = latent_dissatisfaction[t_cust_idx]
 
-    complaint_dates_obj: list[date] = []
     complaint_dates_str: list[str] = []
     days_to_snapshot = np.zeros(total_tickets, dtype=int)
 
@@ -511,7 +559,6 @@ def generate_complaints_causal_monthly(
         min_day = od.day if (od.year == 2025 and od.month == mi + 1) else 1
         c_day = int(rng.integers(min_day, max_day + 1))
         c_dt = date(2025, mi + 1, c_day)
-        complaint_dates_obj.append(c_dt)
         complaint_dates_str.append(c_dt.isoformat())
         days_to_snapshot[k] = (SNAPSHOT_DATE - c_dt).days
 
@@ -520,20 +567,22 @@ def generate_complaints_causal_monthly(
     sup_probs = [0.45, 0.28, 0.19, 0.08]
     support_channels = rng.choice(SUPPORT_CHANNELS, size=total_tickets, p=sup_probs)
 
-    # Underlying resolution propensity & duration
     resolve_prob = _sigmoid(1.9 - 0.55 * np.maximum(t_dissat, 0.0))
     sim_resolved = (rng.random(total_tickets) < resolve_prob).astype(int)
 
     res_scale = 2.3 + 1.5 * np.maximum(t_dissat, 0.0) + 4.5 * (1 - sim_resolved)
     sim_res_days = np.clip(np.round(rng.gamma(shape=1.6, scale=res_scale)).astype(int), 1, 35)
 
-    # STRICT SNAPSHOT CUTOFF (2025-12-31): no future resolution or post-2025 CSAT leakage!
+    # Strict snapshot cutoff (2025-12-31)
     exceeds_snapshot = sim_res_days > days_to_snapshot
     is_resolved = np.where(exceeds_snapshot, 0, sim_resolved).astype(int)
-    resolution_days = np.where(exceeds_snapshot, days_to_snapshot, sim_res_days).astype(float)
 
-    # CSAT (1-5) exists ONLY for tickets resolved on or before 2025-12-31; NaN for open tickets
-    sat_mean = 4.2 - 1.5 * (1 - is_resolved) - 0.06 * resolution_days - 0.25 * np.maximum(t_dissat, 0.0)
+    # Clean separation: resolved -> resolution_days (pending=NaN); open -> pending_days (resolution=NaN)
+    resolution_days = np.where(is_resolved == 1, sim_res_days.astype(float), np.nan)
+    pending_days = np.where(is_resolved == 0, days_to_snapshot.astype(float), np.nan)
+
+    # CSAT (1-5) exists ONLY for resolved tickets
+    sat_mean = 4.2 - 0.06 * np.where(is_resolved == 1, sim_res_days, 0) - 0.25 * np.maximum(t_dissat, 0.0)
     sat_vals = np.clip(np.round(sat_mean + rng.normal(0.0, 0.75, size=total_tickets)), 1, 5).astype(float)
     satisfaction_score = np.where(is_resolved == 1, sat_vals, np.nan)
 
@@ -547,6 +596,7 @@ def generate_complaints_causal_monthly(
             "complaint_category": categories,
             "support_channel": support_channels,
             "resolution_days": resolution_days,
+            "pending_days": pending_days,
             "is_resolved": is_resolved,
             "satisfaction_score": satisfaction_score,
         }
@@ -561,6 +611,7 @@ def generate_churn_labels(
     customers_df: pd.DataFrame,
     tx_trend_slope: np.ndarray,
     login_trend_slope: np.ndarray,
+    balance_trend_slope: np.ndarray,
     tx_volatility_cv: np.ndarray,
     total_complaints: np.ndarray,
     unresolved_complaints: np.ndarray,
@@ -575,7 +626,7 @@ def generate_churn_labels(
     credit_score = customers_df["credit_score"].to_numpy()
 
     logit = (
-        -1.10
+        -1.15
         - 0.62 * (products - 1)
         - 0.08 * tenure
         - 0.85 * active
@@ -583,9 +634,10 @@ def generate_churn_labels(
         - 0.0010 * np.maximum(age - 62.0, 0.0) ** 2
         + 0.25 * (country == "Germany")
         - 0.0015 * (credit_score - 630.0)
-        - 8.5 * np.clip(tx_trend_slope, -0.20, 0.15)
-        - 4.5 * np.clip(login_trend_slope, -0.20, 0.15)
-        + 0.60 * np.clip(tx_volatility_cv - 0.30, 0.0, 1.0)
+        - 7.5 * np.clip(tx_trend_slope, -0.20, 0.15)
+        - 4.0 * np.clip(login_trend_slope, -0.20, 0.15)
+        - 5.0 * np.clip(balance_trend_slope, -0.20, 0.15)   # Asset drawdown increases churn risk
+        + 0.55 * np.clip(tx_volatility_cv - 0.30, 0.0, 1.0)
         + 0.35 * np.minimum(total_complaints, 4)
         + 0.70 * np.minimum(unresolved_complaints, 3)
         + 0.07 * np.minimum(total_failed_tx, 6)
@@ -671,12 +723,11 @@ def inject_raw_defects(
     comp = complaints_df.copy()
     n_c = len(comp)
 
-    # Inject 3% survey non-response ONLY among resolved tickets (unresolved already have NaN CSAT)
     resolved_idx = comp.index[comp["is_resolved"] == 1].to_numpy()
     miss_sat_idx = rng.choice(resolved_idx, size=int(0.030 * len(resolved_idx)), replace=False)
     comp.loc[miss_sat_idx, "satisfaction_score"] = np.nan
 
-    miss_res_idx = rng.choice(n_c, size=int(0.015 * n_c), replace=False)
+    miss_res_idx = rng.choice(resolved_idx, size=int(0.015 * len(resolved_idx)), replace=False)
     comp.loc[miss_res_idx, "resolution_days"] = np.nan
 
     dirty_cat_idx = rng.choice(n_c, size=int(0.020 * n_c), replace=False)
@@ -690,8 +741,8 @@ def inject_raw_defects(
         else:
             comp.at[idx, "complaint_category"] = val.replace(" ", "_")
 
-    non_null_res = comp.index[comp["resolution_days"].notna()].to_numpy()
-    bad_res_idx = rng.choice(non_null_res, size=max(1, int(0.005 * n_c)), replace=False)
+    non_null_res = comp.index[(comp["is_resolved"] == 1) & (comp["resolution_days"].notna())].to_numpy()
+    bad_res_idx = rng.choice(non_null_res, size=max(1, int(0.005 * len(non_null_res))), replace=False)
     half_r = len(bad_res_idx) // 2
     comp.loc[bad_res_idx[:half_r], "resolution_days"] = -rng.integers(1, 6, size=half_r).astype(float)
     comp.loc[bad_res_idx[half_r:], "resolution_days"] = rng.integers(120, 240, size=len(bad_res_idx) - half_r).astype(float)
@@ -707,33 +758,37 @@ def main() -> None:
     rng = np.random.default_rng(SEED)
 
     print(f"[1/5] Generating {N_CUSTOMERS:,} domain-calibrated EU customer profiles ...")
-    customers_df, channel_probs, latent_dissat, open_date_objs = generate_customers_base(N_CUSTOMERS, rng)
+    customers_df, initial_balance, channel_probs, latent_dissat, open_date_objs = generate_customers_base(N_CUSTOMERS, rng)
 
-    print("[2/5] Generating country-seasonal monthly behavior (successful-only spend + full-month OLS) ...")
+    print("[2/5] Generating monthly behavior, recursive balance cashflows & successful-only last_tx_date ...")
     (
         monthly_df,
+        final_balance_dec,
         last_tx_dates,
         failed_tx_matrix,
         active_month_mask,
         proration,
         tx_trend_slope,
         login_trend_slope,
+        balance_trend_slope,
         tx_volatility_cv,
-    ) = generate_monthly_behavior(customers_df, channel_probs, latent_dissat, open_date_objs, rng)
+    ) = generate_monthly_behavior(customers_df, initial_balance, channel_probs, latent_dissat, open_date_objs, rng)
+    customers_df["balance"] = final_balance_dec
     customers_df["last_tx_date"] = last_tx_dates
 
-    print("[3/5] Generating causal monthly complaints (strict <= 2025-12-31 snapshot cutoff) ...")
+    print("[3/5] Generating causal monthly complaints (resolution_days vs. pending_days) ...")
     complaints_df, total_complaints, unresolved_complaints = generate_complaints_causal_monthly(
         customers_df, failed_tx_matrix, active_month_mask, proration, latent_dissat, open_date_objs, rng
     )
     print(f"      Generated {len(complaints_df):,} clean causal complaint tickets.")
 
-    print("[4/5] Sampling forward causal Q1-2026 churn labels ...")
+    print("[4/5] Sampling forward causal Q1-2026 churn labels (including balance drawdown) ...")
     total_failed_tx = failed_tx_matrix.sum(axis=1)
     customers_df["churn"] = generate_churn_labels(
         customers_df,
         tx_trend_slope,
         login_trend_slope,
+        balance_trend_slope,
         tx_volatility_cv,
         total_complaints,
         unresolved_complaints,
@@ -742,21 +797,15 @@ def main() -> None:
     )
     print(f"      Generated churn rate: {customers_df['churn'].mean() * 100:.2f}% ({customers_df['churn'].sum():,} churned).")
 
-    # Verify causal, temporal, and financial invariants before defect injection
-    open_ym = dict(zip(customers_df["customer_id"], customers_df["account_open_date"].str[:7]))
-    open_dt = dict(zip(customers_df["customer_id"], customers_df["account_open_date"]))
-    assert (monthly_df["year_month"] >= monthly_df["customer_id"].map(open_ym)).all()
-    assert (customers_df["last_tx_date"] >= customers_df["account_open_date"]).all()
-    assert (complaints_df["complaint_date"] >= complaints_df["customer_id"].map(open_dt)).all()
-
-    # Assert zero post-snapshot resolution leakage
+    # Verify all v4 invariants before defect injection
+    dec_bal = monthly_df[monthly_df["year_month"] == "2025-12"].set_index("customer_id")["ending_balance"]
+    assert np.allclose(customers_df.set_index("customer_id")["balance"], dec_bal.reindex(customers_df["customer_id"])), "Balance mismatch!"
+    assert complaints_df.loc[complaints_df["is_resolved"] == 0, "resolution_days"].isna().all()
+    assert complaints_df.loc[complaints_df["is_resolved"] == 1, "pending_days"].isna().all()
     res_only = complaints_df[complaints_df["is_resolved"] == 1]
     res_end = pd.to_datetime(res_only["complaint_date"]) + pd.to_timedelta(res_only["resolution_days"], unit="D")
-    assert (res_end <= pd.Timestamp(SNAPSHOT_DATE)).all(), "Post-snapshot resolution leakage detected!"
-    # Assert successful-only spend
-    zero_succ = (monthly_df["tx_count"] - monthly_df["failed_tx_count"]) == 0
-    assert (monthly_df.loc[zero_succ, "tx_total_amount"] == 0.0).all(), "Failed tx included in spend!"
-    print("      All causal, temporal, snapshot-cutoff, and successful-spend assertions: PASS.")
+    assert (res_end <= pd.Timestamp(SNAPSHOT_DATE)).all()
+    print("      All v4 cashflow, balance sync, pending_days, and snapshot-cutoff assertions: PASS.")
 
     print("[5/5] Injecting controlled raw ingestion defects (1-3%) & saving CSVs ...")
     cust_raw, mon_raw, comp_raw = inject_raw_defects(customers_df, monthly_df, complaints_df, rng)

@@ -27,9 +27,10 @@ We built a **100% standalone forward causal generative model** in Python (`NumPy
 | **Customer Salaries (`estimated_salary`)** | **3-tier Log-Normal Mixture** (Low 30%, Mid 50%, High 20%) per country + career-age curve | Captures realistic income inequality (entry-level, middle-class, affluent) aligned with **Eurostat 2024–2025 EU annual gross earnings** (DE ~€48k, FR ~€41k, ES ~€32k). | **Benchmark:** Eurostat country averages.<br>**Assumption:** 30/50/20 tier weights & peak around age 46. |
 | **Product Penetration (`products_number`)** | **Ordered Latent Propensity Model** driven by `log(salary)`, `tenure`, `age` + Gaussian noise | Cross-sell adoption grows with income capacity and relationship duration (`tenure`), rather than random assignment. | **Assumption:** Cutpoints yielding realistic 1–4 product spread. |
 | **Account Balance (`balance`)** | **Zero-Inflated Log-Normal** (~30% zero-balance transactional accounts; positive balances = `salary × savings_ratio(tenure)`) | Mirrors digital bank reality (pass-through transactional accounts vs. primary savers). | **Assumption:** Savings multiple `0.75 + 0.09*tenure` (`sigma=0.55`). |
+| **Monthly Balance Cashflow (`monthly_inflow`, `monthly_outflow`, `ending_balance`)** | **Exact Recursive Cashflow Accounting**: `ending_balance[m] = ending_balance[m-1] + inflow[m] - outflow[m] >= 0`, synced 100% with `customers.balance` (`2025-12`) | Enables financial trajectory analysis (`balance_trend_slope_12m`, `net_cashflow_12m`) and captures balance drawdown / salary shifting before churn, rather than treating balance as a static snapshot. | **Hard Accounting Rule:** Verified `prev_bal + inflow - outflow == ending_balance` (within `€0.02`) and `customers.balance == 2025-12 ending_balance`. |
 | **Country Seasonality** | **Distinct 12-month curves** per country (`France`, `Germany`, `Spain`) | Reflects distinct EU spending calendars: **France** (Jan sales, Jul–Aug *Grandes Vacances*, Dec), **Germany** (Apr Easter, Nov–Dec *Weihnachtsgeld*), **Spain** (Jan *Rebajas*, Apr *Semana Santa*, Jul–Aug *Paga Extra*, Dec). | **Benchmark:** EU retail calendar.<br>**Assumption:** Monthly multipliers (`0.88`–`1.16`). |
-| **Successful-Only Spend (`tx_total_amount`)** | Computed strictly from **`successful_tx_count = tx_count - failed_tx_count`** | Failed transactions do not settle or move money; excluding them ensures RFM **Monetary** and Customer Segmentation reflect actual transacted volume. | **Hard Accounting Rule:** `tx_total_amount == 0.0` whenever `tx_count == failed_tx_count`. |
-| **Causal Monthly Complaints & Snapshot Cutoff** | Generated **month-by-month (`m = 1..12`)** from dissatisfaction + `failed_tx[m]` & lagged `failed_tx[m-1]`; capped strictly at `2025-12-31` | Guarantees **cause precedes effect** (a complaint in Feb cannot be caused by failed tx in Nov). Any ticket whose `complaint_date + resolution_days > 2025-12-31` is marked **open (`is_resolved = 0`)** with elapsed open days up to snapshot and `satisfaction_score = NaN` (no future resolution/CSAT leakage). | **Hard Causal & Anti-Leakage Rule:** Verified by automated assertions (`max resolution_date = 2025-12-31`). |
+| **Successful-Only Spend & `last_tx_date`** | Both `tx_total_amount` and `last_tx_date` are computed strictly from **`successful_tx_count = tx_count - failed_tx_count`** | Failed transactions do not settle or move money; excluding them ensures RFM **Recency** & **Monetary** are 100% mutually consistent. | **Hard Accounting Rule:** `tx_total_amount == 0.0` when `successful_tx == 0`, and `0` mismatches between `last_tx_date` month and latest `successful_tx > 0` month. |
+| **Causal Monthly Complaints (`resolution_days` vs. `pending_days`)** | Generated **month-by-month (`m = 1..12`)** from dissatisfaction + `failed_tx[m]` & lagged `failed_tx[m-1]`; capped strictly at `2025-12-31` | Guarantees **cause precedes effect**. Resolved tickets (`is_resolved == 1`, resolved `<= 2025-12-31`) record `resolution_days` (`pending_days = NaN`). Unresolved tickets (`is_resolved == 0`) strictly record `resolution_days = NaN`, `satisfaction_score = NaN`, and **`pending_days = (2025-12-31 - complaint_date).days`**. | **Hard Causal & Anti-Leakage Rule:** Verified by automated assertions (`max resolution_date = 2025-12-31`). |
 | **Unbiased Full-Year OLS Trends** | **OLS linear slope** (`tx_trend_slope_12m`, `login_trend_slope_12m`) & **CV** (`tx_cv_12m`) computed strictly on **full calendar months** (excluding partial opening months) | Excludes partial first months (`open_year == 2025` & `open_day > 1`) so late-month openings do not create artificial upward slopes. Customers with `< 3` full months receive `NaN` + `has_sufficient_trend_history = 0` so they are never confused with a true `0.0` flat slope. | **Assumption:** Minimum `3` full calendar months required for reliable OLS slope. |
 | **Honest N/A CSAT & Complaints** | Retain `NaN` for `avg_csat_score` and `avg_resolution_days` when not applicable, paired with `has_complaint_12m` & `has_csat_rating` flags | Avoids encoding "no complaint" as `0.0` (which falsely appears worse than a 1-star rating). | **Data Modeling Best Practice:** Downstream ML pipelines can impute with flag preservation. |
 | **Churn Label (`churn`)** | **Forward Causal Logistic Model** (`sigmoid(linear predictor + noise)`) | Produces realistic stochastic overlap (~`19.74%` churn) and **monotonically decreasing churn with `products_number`** (higher switching cost = stronger retention). | **Assumption:** Logistic weights & noise `sd = 0.55`. |
@@ -42,13 +43,13 @@ We built a **100% standalone forward causal generative model** in Python (`NumPy
 
 | File | Layer | Grain | Rows | Columns | Size |
 | :--- | :--- | :--- | :---: | :---: | :---: |
-| `data/raw/customers_raw.csv` | Raw | 1 row / customer (+0.5% dup) | 10,050 | 17 | 1.30 MB |
-| `data/raw/monthly_behavior_raw.csv` | Raw | 1 row / active customer-month (+0.4% dup) | 113,706 | 9 | 4.78 MB |
-| `data/raw/customer_complaints_raw.csv` | Raw | 1 row / ticket (+0.8% dup) | 6,294 | 8 | 0.42 MB |
+| `data/raw/customers_raw.csv` | Raw | 1 row / customer (+0.5% dup) | 10,050 | 17 | 1.31 MB |
+| `data/raw/monthly_behavior_raw.csv` | Raw | 1 row / active customer-month (+0.4% dup) | 113,706 | 12 | 7.31 MB |
+| `data/raw/customer_complaints_raw.csv` | Raw | 1 row / ticket (+0.8% dup) | 6,305 | 9 | 0.43 MB |
 | `data/processed/customers_clean.csv` | Clean | 1 row / customer | 10,000 | 18 | 1.30 MB |
-| `data/processed/monthly_behavior_clean.csv` | Clean | 1 row / active customer-month | 113,253 | 9 | 4.55 MB |
-| `data/processed/customer_complaints_clean.csv` | Clean | 1 row / ticket | 6,245 | 9 | 0.42 MB |
-| `data/processed/customer_master_clean.csv` | Master | 1 row / customer (analytical base table) | 10,000 | 44 | 2.29 MB |
+| `data/processed/monthly_behavior_clean.csv` | Clean | 1 row / active customer-month | 113,253 | 12 | 7.07 MB |
+| `data/processed/customer_complaints_clean.csv` | Clean | 1 row / ticket | 6,255 | 10 | 0.44 MB |
+| `data/processed/customer_master_clean.csv` | Master | 1 row / customer (analytical base table) | 10,000 | 47 | 2.46 MB |
 
 ### 3.2 `customers_raw.csv` / `customers_clean.csv` (18 Columns in Clean)
 
@@ -86,27 +87,31 @@ We built a **100% standalone forward causal generative model** in Python (`NumPy
 | `atm_tx_count` | `int64` | Tx / month | `0` – `tx_count` | ATM transactions in month. |
 | `branch_tx_count` | `int64` | Tx / month | `0` – `tx_count` | Physical branch transactions in month. |
 | `failed_tx_count` | `int64` | Tx / month | `0` – `tx_count` | `Binomial(tx_count, p_fail)` operational friction indicator. |
+| `monthly_inflow` | `float64` | EUR / month | `>= 0.00` | Net salary deposits (~72% gross/12) + EU bonus months (DE Nov, ES Jun/Dec, FR Dec), modulated by engagement trend. |
+| `monthly_outflow` | `float64` | EUR / month | `>= 0.00` | `tx_total_amount` + fixed bills + savings drawdown for declining accounts, capped so balance stays `>= 0`. |
+| `ending_balance` | `float64` | EUR | `>= 0.00` | Exact recursive balance: `prev_ending_balance + monthly_inflow - monthly_outflow`; `2025-12` matches `customers.balance`. |
 
-### 3.4 `customer_complaints_raw.csv` / `customer_complaints_clean.csv` (9 Columns in Clean)
+### 3.4 `customer_complaints_raw.csv` / `customer_complaints_clean.csv` (10 Columns in Clean)
 
 | Column | Type | Unit | Valid Range / Values | Logic / Business Definition |
 | :--- | :--- | :--- | :--- | :--- |
-| `ticket_id` | `string` | ID | `TKT-2025-000001` – `006245` | Unique ticket identifier. |
+| `ticket_id` | `string` | ID | `TKT-2025-000001` – `006255` | Unique ticket identifier. |
 | `customer_id` | `string` | ID | FK to `customers` | Causal monthly arrival driven by dissatisfaction + `failed_tx[m]` & `failed_tx[m-1]`. |
 | `complaint_date` | `date` | `YYYY-MM-DD` | `>= account_open_date` | Strictly within arrival month `m` and `<= 2025-12-31`. |
-| `complaint_category` | `string` | Category | 6 canonical categories | `App Bug`, `Fee Dispute`, `Card Issue`, `Transfer Delay`, `Account Access`, `Product Terms`. *Raw: 124 dirty.* |
+| `complaint_category` | `string` | Category | 6 canonical categories | `App Bug`, `Fee Dispute`, `Card Issue`, `Transfer Delay`, `Account Access`, `Product Terms`. *Raw: 127 dirty.* |
 | `support_channel` | `string` | Category | `In-App Chat`, `Phone`, `Email`, `Branch` | Digital-first distribution (45% / 28% / 19% / 8%). |
-| `resolution_days` | `int64` | Days | `0` – `35` (clean) | Handling days (`<= 2025-12-31 - complaint_date`). For open tickets at snapshot, equals elapsed open days. *Raw: 94 null, 31 invalid.* |
+| `resolution_days` | `float64` | Days | `0` – `35` (or `NaN` if open) | Actual days to resolve for **resolved tickets only** (`is_resolved == 1`, `<= 2025-12-31 - complaint_date`). Strictly `NaN` for `1,213` open tickets. |
+| `pending_days` | `float64` | Days | `>= 0` (or `NaN` if resolved) | Elapsed waiting days `(2025-12-31 - complaint_date).days` for **unresolved tickets only** (`is_resolved == 0`). Strictly `NaN` for resolved tickets. |
 | `is_resolved` | `int64` | Binary | `0`, `1` | `1` ONLY if resolved on or before `2025-12-31`; `0` if still open at snapshot. |
-| `satisfaction_score` | `float64` | Rating (1–5) | `1` – `5` (or `NaN` if open) | Post-resolution CSAT. Imputed for resolved tickets (`0` nulls); strictly `NaN` for `1,238` unresolved tickets. |
+| `satisfaction_score` | `float64` | Rating (1–5) | `1` – `5` (or `NaN` if open) | Post-resolution CSAT. Imputed for resolved tickets (`0` nulls); strictly `NaN` for `1,213` open tickets. |
 | `csat_missing_flag` | `int64` | Binary | `0`, `1` | *(Clean only)* `1` if raw `satisfaction_score` was missing (open ticket or survey skip). |
 
-### 3.5 Derived Columns in `customer_master_clean.csv` (26 Aggregated Columns + 18 Customer Columns = 44)
+### 3.5 Derived Columns in `customer_master_clean.csv` (29 Aggregated Columns + 18 Customer Columns = 47)
 
-- **RFM & Volume:** `recency_days`, `active_months_2025`, `full_active_months_2025`, `tx_count_12m`, `successful_tx_12m`, `tx_amount_12m`, `avg_monthly_tx_2025`, `avg_monthly_logins_2025`.
-- **Unbiased Full-Year Trends:** `has_sufficient_trend_history` (`1` if `>= 3` full months, else `0`), `tx_trend_slope_12m`, `login_trend_slope_12m`, `tx_cv_12m` (`NaN` when `< 3` full months), `tx_h2_vs_h1_ratio`, `tx_q4_vs_q3_ratio`.
+- **RFM & Volume:** `recency_days`, `active_months_2025`, `full_active_months_2025`, `tx_count_12m`, `successful_tx_12m`, `tx_amount_12m`, `avg_monthly_tx_2025`, `avg_monthly_logins_2025`, `net_cashflow_12m`.
+- **Unbiased Full-Year Trends:** `has_sufficient_trend_history` (`1` if `>= 3` full months, else `0`), `tx_trend_slope_12m`, `login_trend_slope_12m`, `balance_trend_slope_12m`, `tx_cv_12m` (`NaN` when `< 3` full months), `tx_h2_vs_h1_ratio`, `tx_q4_vs_q3_ratio`.
 - **Channel & Friction:** `mobile_tx_12m`, `atm_tx_12m`, `branch_tx_12m`, `failed_tx_12m`, `mobile_tx_share`, `failed_tx_rate`.
-- **Support & Honest N/A CSAT:** `complaints_12m`, `unresolved_complaints_12m`, `has_complaint_12m`, `has_csat_rating`, `avg_resolution_days` (`NaN` if no complaints), `avg_csat_score` (`NaN` if no rated tickets).
+- **Support & Honest N/A Metrics:** `complaints_12m`, `unresolved_complaints_12m`, `has_complaint_12m`, `has_csat_rating`, `avg_resolution_days` (`NaN` if no resolved tickets), `avg_pending_days` (`NaN` if no open tickets), `avg_csat_score` (`NaN` if no rated tickets).
 
 ---
 

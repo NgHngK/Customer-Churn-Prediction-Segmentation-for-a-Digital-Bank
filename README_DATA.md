@@ -11,35 +11,35 @@ Bộ dữ liệu tổng hợp hoàn chỉnh (100% standalone, `SEED = 42`) mô p
 ```text
 ├── data/
 │   ├── raw/                                # Dữ liệu thô (~1-3% lỗi mô phỏng cho Module 3)
-│   │   ├── customers_raw.csv               # 10,050 dòng x 17 cột (1.30 MB)
-│   │   ├── monthly_behavior_raw.csv        # 113,706 dòng x 9 cột (4.78 MB)
-│   │   └── customer_complaints_raw.csv     # 6,294 dòng x 8 cột (0.42 MB)
-│   └── processed/                          # Dữ liệu sạch (chống leakage, chuẩn hóa, toàn vẹn thời gian)
+│   │   ├── customers_raw.csv               # 10,050 dòng x 17 cột (1.31 MB)
+│   │   ├── monthly_behavior_raw.csv        # 113,706 dòng x 12 cột (7.31 MB)
+│   │   └── customer_complaints_raw.csv     # 6,305 dòng x 9 cột (0.43 MB)
+│   └── processed/                          # Dữ liệu sạch (chống leakage, chuẩn hóa, kế toán chính xác)
 │       ├── customers_clean.csv             # 10,000 dòng x 18 cột (1.30 MB)
-│       ├── monthly_behavior_clean.csv      # 113,253 dòng x 9 cột (4.55 MB)
-│       ├── customer_complaints_clean.csv   # 6,245 dòng x 9 cột (0.42 MB)
-│       └── customer_master_clean.csv       # 10,000 dòng x 44 cột (2.29 MB) — Bảng gộp chính
+│       ├── monthly_behavior_clean.csv      # 113,253 dòng x 12 cột (7.07 MB)
+│       ├── customer_complaints_clean.csv   # 6,255 dòng x 10 cột (0.44 MB)
+│       └── customer_master_clean.csv       # 10,000 dòng x 47 cột (2.46 MB) — Bảng gộp chính
 ├── docs/
 │   └── data_engineering_report.md          # Báo cáo tổng hợp duy nhất (Method + Data Dict + Cleaning)
 └── src/data_engineering/
-    ├── generate_synthetic_data.py          # Module 1: Sinh dữ liệu nhân quả & chống leakage
+    ├── generate_synthetic_data.py          # Module 1: Sinh dữ liệu nhân quả & dòng tiền số dư theo tháng
     └── clean_data.py                       # Module 3: Làm sạch & tạo customer_master_clean.csv
 ```
 
 ---
 
-## 2. Điểm cốt lõi cho các thành viên (v3 — Causal & Leakage-Free)
+## 2. Điểm cốt lõi cho các thành viên (v4 — Full Financial & Causal)
 
-- **Định nghĩa `churn = 1` (`19.74%`):** Đóng tài khoản hoặc ngủ đông hoàn toàn (≥ 90 ngày không giao dịch/login) trong **Q1 2026**.
+- **Định nghĩa `churn = 1` (`18.13%`):** Đóng tài khoản hoặc ngủ đông hoàn toàn (≥ 90 ngày không giao dịch/login) trong **Q1 2026**.
 - **Thu nhập chuẩn Eurostat (3 phân tầng Thấp / Trung bình / Cao):** Đức ~€48k, Pháp ~€41k, Tây Ban Nha ~€32k.
-- **Sản phẩm & Churn hợp lý:** `products_number` tỷ lệ thuận với thu nhập & `tenure`; càng nhiều sản phẩm tỷ lệ churn càng giảm (`1 SP: 28.3%` → `2 SP: 16.0%` → `3 SP: 8.1%` → `4 SP: 3.7%`).
-- **RFM chuẩn xác:** `tx_total_amount` chỉ tính trên **giao dịch thành công (`successful_tx_count = tx_count - failed_tx_count`)**.
-- **Nhân quả & Chống Leakage thời gian:**
-  - Khiếu nại sinh **theo từng tháng** từ `failed_tx` tháng hiện tại & tháng liền trước (nguyên nhân luôn xảy ra trước kết quả).
-  - Cắt mốc cứng **`2025-12-31`**: ticket nào chưa kịp giải quyết trước `2025-12-31` có `is_resolved = 0` và `satisfaction_score = NaN`.
-- **Xu hướng OLS không bị lệch & CSAT trung thực (`NaN` + Flag):**
-  - OLS slope (`tx_trend_slope_12m`, `login_trend_slope_12m`) loại bỏ tháng đầu mở tài khoản không đủ ngày; khách `< 3` tháng đầy đủ để `NaN` kèm cờ `has_sufficient_trend_history = 0`.
-  - Khách không có khiếu nại / chưa có đánh giá để `avg_csat_score = NaN` (không gán `0.0`) kèm cờ `has_complaint_12m` và `has_csat_rating`.
+- **Sản phẩm & Churn hợp lý:** `products_number` tỷ lệ thuận với thu nhập & `tenure`; càng nhiều sản phẩm tỷ lệ churn càng giảm (`1 SP: 25.7%` → `2 SP: 15.1%` → `3 SP: 7.7%` → `4 SP: 3.7%`).
+- **Số dư tiến hóa theo tháng (`monthly_inflow`, `monthly_outflow`, `ending_balance`):** Đảm bảo kế toán chính xác `ending_balance[m] = ending_balance[m-1] + inflow - outflow >= 0`, khớp 100% với `customers.balance` tháng 12, bổ sung thêm `balance_trend_slope_12m` và `net_cashflow_12m`.
+- **RFM nhất quán 100% trên giao dịch thành công:** Cả `tx_total_amount` lẫn `last_tx_date` đều tính nghiêm ngặt từ `successful_tx_count = tx_count - failed_tx_count`.
+- **Khiếu nại nhân quả & Tách bạch `resolution_days` / `pending_days`:**
+  - Sinh theo từng tháng từ `failed_tx` tháng hiện tại & tháng liền trước; cắt mốc cứng `2025-12-31`.
+  - Ticket đã đóng (`is_resolved = 1`): có `resolution_days`, `pending_days = NaN`.
+  - Ticket chưa đóng (`is_resolved = 0`): `resolution_days = NaN`, `satisfaction_score = NaN`, và `pending_days = (2025-12-31 - complaint_date).days`.
+- **Xu hướng OLS không bị lệch & CSAT trung thực (`NaN` + Flag):** Loại tháng đầu mở tài khoản không đủ ngày; khách `< 3` tháng đầy đủ để `NaN` kèm `has_sufficient_trend_history = 0`; khách không có khiếu nại/CSAT để `NaN` kèm `has_complaint_12m` & `has_csat_rating`.
 
 ### Chọn file nào để dùng ngay?
 - **EDA & RFM / Train Model:** `data/processed/customer_master_clean.csv` (`10.000 × 44`, lưu ý xử lý các cột `NaN` có chủ đích kèm cờ `has_*` tương ứng trong pipeline ML).
