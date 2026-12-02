@@ -412,9 +412,9 @@ def generate_monthly_behavior(
     # declining customers gradually shift salary/inflows away & draw down savings
     inflow_trend = np.clip(trend_matrix, 0.25, 1.35)
     raw_inflow = net_monthly_sal[:, None] * bonus_mult * inflow_trend * proration * rng.lognormal(0.0, 0.12, size=(n, m))
-    # Zero-savings customers deposit mainly what they spend
+    # Zero-savings customers deposit at least enough to cover their settled transactions
     zero_sav = initial_balance == 0.0
-    raw_inflow[zero_sav] = tx_total_amount[zero_sav] * rng.uniform(0.95, 1.08, size=(int(zero_sav.sum()), m))
+    raw_inflow[zero_sav] = tx_total_amount[zero_sav] * rng.uniform(1.00, 1.08, size=(int(zero_sav.sum()), m))
     monthly_inflow = np.where(active_month_mask, np.round(raw_inflow, 2), 0.0)
 
     # Outflow = settled tx_total_amount + fixed recurring bills/transfers + drawdown for declining users
@@ -428,18 +428,26 @@ def generate_monthly_behavior(
 
     for mi in range(m):
         act_m = active_month_mask[:, mi]
+        available = np.round(prev_bal + monthly_inflow[:, mi], 2)
+
+        # Enforce strict funding invariant: settled tx_total_amount <= available funds
+        # If available == 0 while successful tx > 0, fund via inflow; else cap tx_total_amount <= available
+        need_fund = act_m & (tx_total_amount[:, mi] > available) & (available <= 0.0)
+        if need_fund.any():
+            monthly_inflow[need_fund, mi] = tx_total_amount[need_fund, mi]
+            available = np.round(prev_bal + monthly_inflow[:, mi], 2)
+        tx_total_amount[:, mi] = np.where(act_m, np.minimum(tx_total_amount[:, mi], available), 0.0)
+
         # Desired outflow: settled tx + fixed bills + optional savings withdrawal for declining users
         bills = net_monthly_sal * fixed_bills_ratio * proration[:, mi] * rng.lognormal(0.0, 0.08, size=n)
         drawdown = prev_bal * extra_drawdown_rate * h2_ramp[mi]
         desired_out = tx_total_amount[:, mi] + np.where(zero_sav, 0.0, bills + drawdown)
         desired_out = np.round(np.where(act_m, desired_out, 0.0), 2)
 
-        available = np.round(prev_bal + monthly_inflow[:, mi], 2)
-        # Ensure exact non-negative accounting: ending_balance = prev_bal + inflow - outflow >= 0
+        # Ensure exact non-negative accounting: tx_total_amount <= monthly_outflow <= available
         actual_out = np.where(act_m, np.minimum(desired_out, available), 0.0)
-        actual_out = np.round(actual_out, 2)
+        actual_out = np.round(np.maximum(actual_out, tx_total_amount[:, mi]), 2)
         new_bal = np.where(act_m, np.round(available - actual_out, 2), prev_bal)
-        # Guard against floating-point -0.00
         new_bal = np.maximum(new_bal, 0.0)
 
         monthly_outflow[:, mi] = actual_out
@@ -800,6 +808,7 @@ def main() -> None:
     # Verify all v4 invariants before defect injection
     dec_bal = monthly_df[monthly_df["year_month"] == "2025-12"].set_index("customer_id")["ending_balance"]
     assert np.allclose(customers_df.set_index("customer_id")["balance"], dec_bal.reindex(customers_df["customer_id"])), "Balance mismatch!"
+    assert (monthly_df["tx_total_amount"] <= monthly_df["monthly_outflow"] + 1e-6).all(), "tx_total_amount exceeds monthly_outflow!"
     assert complaints_df.loc[complaints_df["is_resolved"] == 0, "resolution_days"].isna().all()
     assert complaints_df.loc[complaints_df["is_resolved"] == 1, "pending_days"].isna().all()
     res_only = complaints_df[complaints_df["is_resolved"] == 1]

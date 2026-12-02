@@ -146,7 +146,9 @@ def clean_monthly_behavior(raw_df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     pos_succ_miss = miss_amt & (succ_tx > 0)
     df.loc[zero_succ_miss, "tx_total_amount"] = 0.0
     imputed_tickets = df.loc[pos_succ_miss, "customer_id"].map(cust_ticket).fillna(global_ticket)
-    df.loc[pos_succ_miss, "tx_total_amount"] = (succ_tx[pos_succ_miss] * imputed_tickets).round(2)
+    imputed_amt = (succ_tx[pos_succ_miss] * imputed_tickets).round(2)
+    # Never let imputed tx_total_amount exceed actual monthly_outflow
+    df.loc[pos_succ_miss, "tx_total_amount"] = np.minimum(imputed_amt, df.loc[pos_succ_miss, "monthly_outflow"]).round(2)
 
     p99_login = float(df.loc[df["app_login_count"] <= 150, "app_login_count"].quantile(0.99))
     df.loc[df["app_login_count"] > 150, "app_login_count"] = p99_login
@@ -386,7 +388,8 @@ def main() -> None:
     dec_bal = mon_clean[mon_clean["year_month"] == "2025-12"].set_index("customer_id")["ending_balance"]
     assert np.allclose(cust_clean.set_index("customer_id")["balance"], dec_bal.reindex(cust_clean["customer_id"])), "Balance mismatch!"
 
-    # 2) Exact recursive balance accounting across consecutive months
+    # 2) Exact recursive balance accounting & tx_total_amount <= monthly_outflow
+    assert (mon_clean["tx_total_amount"] <= mon_clean["monthly_outflow"] + 1e-6).all(), "tx_total_amount exceeds monthly_outflow!"
     mon_s = mon_clean.sort_values(["customer_id", "year_month"])
     prev_bal = mon_s.groupby("customer_id")["ending_balance"].shift(1)
     same_cust = prev_bal.notna()
