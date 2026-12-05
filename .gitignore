@@ -16,6 +16,8 @@ venv/
 # Large data and model files
 *.parquet
 *.csv
+!data/raw/*.csv
+!data/processed/*.csv
 *.pkl
 *.joblib
 *.pth
