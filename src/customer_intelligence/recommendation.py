@@ -1,0 +1,98 @@
+"""Targeted retention strategies per persona and per priority tier."""
+import pandas as pd
+
+PERSONA_STRATEGIES = {
+    "Affluent Savers": dict(
+        objective="Protect deposit base (largest balances, highest NII)",
+        strategy="Dedicated relationship manager, rate-review on savings, wealth/investment products",
+        offer="Loyalty savings rate bonus, premium card upgrade, free financial-planning session",
+        channel="Relationship manager call + secure in-app message",
+        kpi="Balance retained, net cashflow, products per customer",
+    ),
+    "Prosperous Professionals": dict(
+        objective="Capture salary flows and deepen share of wallet",
+        strategy="Salary-domiciliation incentives, investment & insurance cross-sell, premium tier",
+        offer="Cash bonus for salary switch, fee-free FX, premium account trial",
+        channel="Personalised in-app offer + RM follow-up for top CLV",
+        kpi="Salary inflow captured, products per customer, CLV",
+    ),
+    "Loyal Card-holding Veterans": dict(
+        objective="Reward loyalty; keep a low-churn, high-tenure base engaged",
+        strategy="Tenure-based loyalty programme, recognition, referral programme",
+        offer="Card cashback boost, anniversary rewards, member-get-member bonus",
+        channel="In-app / email loyalty communications",
+        kpi="Active rate, referral count, NPS/CSAT",
+    ),
+    "Loyal Debit-only Veterans": dict(
+        objective="Increase switching cost by adding a credit card",
+        strategy="Pre-approved credit card cross-sell using long history and good credit",
+        offer="First-year fee-free credit card, welcome cashback",
+        channel="In-app pre-approved offer + email",
+        kpi="Card take-up rate, products per customer",
+    ),
+    "Engaged Card Starters": dict(
+        objective="Convert active newcomers into multi-product customers",
+        strategy="Onboarding journeys, savings goals, second-product bundle",
+        offer="Savings pot with bonus rate, bundle discount for 2nd product",
+        channel="In-app nudges, push notifications",
+        kpi="Products per customer, balance growth",
+    ),
+    "Active Basic Users": dict(
+        objective="Monetise active but shallow, lower-income users",
+        strategy="Low-cost digital engagement, budgeting tools, entry credit card",
+        offer="No-fee starter card, round-up savings, fee waivers",
+        channel="Push notifications, in-app cards (low cost)",
+        kpi="Card take-up, monthly transactions, churn rate",
+    ),
+    "Dormant Card-holders": dict(
+        objective="Re-activate inactive members before they become dormant churners",
+        strategy="Win-back campaign on card usage, fix pain points, re-engagement journey",
+        offer="Time-limited cashback on next card spend, fee refund",
+        channel="Email + SMS, outbound call for high CLV",
+        kpi="Re-activation rate, logins, transactions per month",
+    ),
+    "Disengaged Single-product Users": dict(
+        objective="Stop silent attrition in the highest-churn group",
+        strategy="Automated re-engagement, service-recovery for complainers, survey on exit reasons",
+        offer="Small reactivation bonus, fee waiver, simplified app onboarding",
+        channel="Automated email/SMS (low cost), call only for high CLV",
+        kpi="Re-activation rate, churn rate, cost per saved customer",
+    ),
+}
+
+PRIORITY_ACTIONS = {
+    "P1 - Save now": "Personal outreach within 7 days by relationship manager + tailored incentive",
+    "P2 - Save efficiently": "Targeted digital retention offer; escalate to call if no response",
+    "P3 - Nurture": "Include in loyalty/engagement journeys; monitor risk monthly",
+    "P4 - Low touch": "Standard communications only",
+}
+
+
+def _strategy(persona: str) -> dict:
+    base = persona.rstrip("0123456789 ")  # duplicate names get a numeric suffix
+    return PERSONA_STRATEGIES.get(base, {})
+
+
+def add_recommended_action(df: pd.DataFrame) -> pd.DataFrame:
+    out = df.copy()
+    out["recommended_action"] = out["priority"].map(PRIORITY_ACTIONS)
+    out["recommended_offer"] = out["persona"].map(lambda p: _strategy(p).get("offer", ""))
+    out["recommended_channel"] = out["persona"].map(lambda p: _strategy(p).get("channel", ""))
+    return out
+
+
+def segment_recommendations(profiles: pd.DataFrame) -> pd.DataFrame:
+    rows = []
+    for _, p in profiles.iterrows():
+        s = _strategy(p["persona"])
+        rows.append({
+            "segment_id": p["segment_id"],
+            "persona": p["persona"],
+            "customers": p["customers"],
+            "actual_churn_rate": p["actual_churn_rate"],
+            "avg_clv": p["avg_clv"],
+            "share_of_value_loss": p["share_of_value_loss"],
+            "high_priority_customers": p["high_priority_customers"],
+            **s,
+        })
+    return pd.DataFrame(rows)
