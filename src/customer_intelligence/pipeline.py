@@ -1,9 +1,3 @@
-"""Customer Intelligence pipeline.
-
-Run from the project root:
-    python -m src.customer_intelligence.pipeline
-Requires data/processed/customer_segments.csv (python models/clustering/main.py).
-"""
 import pandas as pd
 
 from src.customer_intelligence import config

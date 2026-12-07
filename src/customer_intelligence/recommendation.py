@@ -1,4 +1,3 @@
-"""Targeted retention strategies per persona and per priority tier."""
 import pandas as pd
 
 PERSONA_STRATEGIES = {

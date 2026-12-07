@@ -1,4 +1,3 @@
-"""Combine churn risk and customer value into a retention priority."""
 import numpy as np
 import pandas as pd
 

@@ -1,16 +1,4 @@
-"""Business KPIs: churn rate, CLV and retention cost.
-
-- Churn rate            : share of customers who churn in the next quarter.
-                          Reported both as observed (label) and predicted
-                          (mean churn probability).
-- CLV                   : see clv.py (risk-adjusted and potential).
-- Retention cost        : contact cost + incentive per targeted customer,
-                          by priority tier (config.RETENTION_ACTIONS).
-- Derived               : expected value loss, expected value saved,
-                          cost per saved customer, campaign ROI.
-"""
 import pandas as pd
-
 from src.customer_intelligence import config
 
 

@@ -1,9 +1,3 @@
-"""Attach cluster labels, profile each segment and give it a persona name.
-
-Persona names are derived from each cluster's profile with explicit rules, not
-hard-coded to cluster ids, so they stay correct if clustering is re-run and the
-ids are permuted.
-"""
 import pandas as pd
 
 from src.customer_intelligence import config
