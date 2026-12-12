@@ -1,7 +1,0 @@
-Faker
-faiss-cpu>=1.16.1
-kneed
-matplotlib
-numpy
-pandas
-scikit-learn

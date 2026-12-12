@@ -1,27 +1,18 @@
-from faiss.contrib.e_means import NumpyEmeans
-from sklearn.cluster import KMeans 
+from sklearn.cluster import KMeans
 
-def train_emeans(data, k):
-    shape = data.shape[1]
 
-    model = NumpyEmeans(
-        shape,
-        k,
-        nepochs=5,
-        seed=42,
-    )
+def train_emeans(data, k, seed=42):
+    from faiss.contrib.e_means import NumpyEmeans
 
+    model = NumpyEmeans(data.shape[1], k, nepochs=5, seed=seed)
     centroids, _ = model.train(data)
-
     distances, labels = model.assign(data)
+
     return centroids, labels.ravel()
 
-def train_kmeans(data, k):
-    model = KMeans(n_clusters=k, random_state=42, n_init=1, max_iter=300)
 
+def train_kmeans(data, k, seed=42):
+    model = KMeans(n_clusters=k, random_state=seed, n_init=10, max_iter=300)
     model.fit(data)
 
-    centroids = model.cluster_centers_
-    labels = model.labels_
-
-    return centroids, labels 
+    return model.cluster_centers_, model.labels_
