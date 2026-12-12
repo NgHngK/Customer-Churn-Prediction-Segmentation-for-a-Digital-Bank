@@ -11,8 +11,8 @@ from evaluation import evaluate
 from visualization import visualize
 
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.append(str(ROOT))
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.append(str(ROOT / "models"))
 
 from results import save_results
 

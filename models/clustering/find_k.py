@@ -9,7 +9,7 @@ from evaluation import find_best_k, find_elbow
 from visualization import plot_metrics
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def run_search(df, plot=True):
