@@ -1,31 +1,82 @@
+from pathlib import Path
+import sys
+
+import matplotlib.pyplot as plt
+import pandas as pd
+from threadpoolctl import threadpool_limits
+from sklearn.metrics import adjusted_rand_score
+
 from preprocessing import preprocess
 from model import train_emeans, train_kmeans
 from evaluation import evaluate
-from visualization import visualize
+from visualization import visualize, plot_metrics
+from find_k import run_search
+from segments import profile_clusters
 
-import pandas as pd
 
-df = pd.read_csv('Dataset/Bank Customer Churn Prediction.csv')
-print(df)
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.append(str(ROOT))
 
-processed_data = preprocess(df)
+from results import save_results
 
-centroids, labels = train_emeans(processed_data, k=8)
 
-evaluate(processed_data, centroids, labels)
+def main():
+    df = pd.read_csv(ROOT / 'data/final_data/customer_master_merged.csv')
 
-visualize(processed_data, labels)
+    results = run_search(df, plot=False)
 
-df['cluster'] = labels
-#df.to_csv('results.csv', index=False)
+    # Chọn trên behavior features; baseline chỉ dùng để so sánh
+    candidates = results[results['selected'] & (results['method'] == 'log_clip')].copy()
+    stable = candidates[(candidates['stability'] >= .75) & (candidates['min_cluster_share'] >= .05)]
 
-processed_data = preprocess(df)
+    if not stable.empty:
+        candidates = stable
 
-centroids, labels = train_kmeans(processed_data, k=8)
+    # Log + clip + standard scaling tránh RobustScaler làm complaint chi phối khoảng cách
+    # Silhouette không chứng minh cụm tự nhiên
+    best = candidates.sort_values(['silhouette', 'stability'], ascending=False).iloc[0]
+    method, k = best['method'], int(best['k'])
 
-evaluate(processed_data, centroids, labels)
+    if best['model'] == 'K-Means':
+        train = train_kmeans
+    else:
+        train = train_emeans
 
-visualize(processed_data, labels)
+    processed_data = preprocess(df, method)
 
-df['cluster'] = labels
-#df.to_csv('results.csv', index=False)
+    with threadpool_limits(limits=2):
+        centroids, labels = train(processed_data, k)
+
+    print(method, best['model'], 'k =', k)
+    print(evaluate(processed_data, centroids, labels))
+
+    profiles = profile_clusters(df, labels)
+
+    summary = {'selected_model': best.to_dict(),
+               'best_by_method': results[results['selected']].to_dict('records'),
+               'cluster_profiles': profiles.reset_index().to_dict('records')}
+
+    print(profiles.round(3).to_string())
+
+    # Kiểm tra segmentation có bị complaint chi phối không
+    if method == 'log_clip':
+        with threadpool_limits(limits=2):
+            _, labels_without = train(processed_data[:, :-1], k)
+        ari = adjusted_rand_score(labels, labels_without)
+        print('ARI without complaints:', ari)
+        summary['ari_without_complaints'] = ari
+
+    summary['emeans_tested'] = bool((results['model'] == 'E-Means').any())
+
+    save_results('clustering', summary)
+
+    plot_metrics(results, show=False)
+    variance = visualize(processed_data, labels, show=False)
+    print('PCA variance:', variance)
+    plt.show()
+
+    return summary
+
+
+if __name__ == '__main__':
+    main()
