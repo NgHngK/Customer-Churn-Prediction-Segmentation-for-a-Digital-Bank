@@ -1,6 +1,9 @@
 # Báo cáo Customer Intelligence — Kết hợp Churn, Phân khúc và CLV
 
-Chạy lại toàn bộ pipeline `python -m src.customer_intelligence.pipeline`
+Chạy lại toàn bộ pipeline:
+
+- Dữ liệu sinh (báo cáo này): `python -m src.customer_intelligence.pipeline`
+- Dữ liệu Kaggle thật: `python -m src.customer_intelligence.pipeline --data kaggle`. Kết quả nằm ở [report_kaggle.md](report_kaggle.md); so sánh nhanh ở mục 9.
 
 ## 0. Tóm tắt điều hành
 
@@ -301,3 +304,29 @@ Hành động theo mức ưu tiên được áp dụng thêm vào chiến lượ
 4. **CLV ngoại suy từ rủi ro của một quý.** Công thức giả định xác suất churn của Q1 giữ nguyên trong các năm sau (hazard không đổi), nên CLV điều chỉnh rủi ro của nhóm rủi ro cao có thể bị đánh giá thấp.
 5. **Phân khúc phụ thuộc vào bộ 7 biến của phần Model.** Các biến hành vi như login, recency hay khiếu nại không nằm trong bộ biến clustering. Chúng chỉ được dùng ở bước lập hồ sơ (profiling).
 6. **Số liệu churn không khớp tài liệu.** Dữ liệu hiện tại cho churn 17,4%, trong khi `README_DATA.md` ghi 18,13% và `docs/data_engineering_report.md` ghi 19,74%. Báo cáo này dùng số tính trực tiếp từ dữ liệu; cần báo phần Data Engineering đồng bộ lại tài liệu.
+
+---
+
+## 9. So sánh với bản chạy trên dữ liệu Kaggle thật
+
+Pipeline đã được chạy thêm trên dataset Kaggle gốc (`data/raw/Bank Customer Churn Prediction.csv`), dùng cùng code và cùng giả định kinh doanh. Chi tiết ở [report_kaggle.md](report_kaggle.md).
+
+| Chỉ số | Dữ liệu sinh | Kaggle thật |
+|---|---|---|
+| Tỷ lệ churn quan sát | 17,4% | 20,4% |
+| AUC của baseline churn (out-of-fold) | 0,771 | 0,866 |
+| CLV bình quân / tổng CLV | €884 / €8,84 triệu | €2.663 / €26,6 triệu |
+| Giá trị kỳ vọng bị mất | €1,98 triệu | €6,87 triệu |
+| Số khách ưu tiên cao / churn thực tế của nhóm | 1.533 / 40,6% | 2.086 / 54,2% |
+| ROI chiến dịch nhắm nhóm ưu tiên cao | 1,94× | 4,28× |
+| Nhóm rủi ro chính | Khách inactive, ít sản phẩm, số dư thấp | Khách có tiền gửi (≈ €100k) nhưng inactive; khách ở Đức; tuổi 41–60 |
+
+**Kết luận chung của cả hai bản:**
+
+- **Mức độ hoạt động (`active_member`) là yếu tố tách churn rõ nhất trong các phân khúc.**
+- **Giá trị nằm ở nhóm có số dư cao.** Vì vậy cần ưu tiên theo cả rủi ro lẫn giá trị, không chỉ theo rủi ro.
+
+**Khác biệt:**
+
+- Trong dữ liệu sinh, có nhiều sản phẩm đi kèm churn thấp. Trong Kaggle, có 3–4 sản phẩm lại đi kèm churn 83–100% (một đặc điểm bất thường đã biết của dataset này).
+- Kaggle không có dữ liệu giao dịch hay khiếu nại, nên CLV gần như chỉ dựa vào số dư.

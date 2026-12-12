@@ -5,8 +5,32 @@ from src.utils import DATA_PATH, PROJECT_ROOT
 # ---------------------------------------------------------------- inputs
 MASTER_FILE = "customer_master_clean.csv"
 SEGMENTS_FILE = "customer_segments.csv"
-SEGMENT_COLUMN = "kmeans_cluster"  
+SEGMENT_COLUMN = "kmeans_cluster"
 OUTPUT_DIR: Path = PROJECT_ROOT / "customer_intelligence" / "outputs"
+
+KAGGLE_RAW_FILE: Path = PROJECT_ROOT / "data" / "raw" / "Bank Customer Churn Prediction.csv"
+# Same features / k as models/clustering (preprocessing.py + train_kmeans)
+CLUSTER_FEATURES = ["credit_score", "tenure", "balance", "products_number",
+                    "estimated_salary", "credit_card", "active_member"]
+N_CLUSTERS = 8
+
+# Per data source: where predictions come from, where outputs go, and how many
+# churn-label periods make one year (synthetic label = next quarter; the Kaggle
+# label has no stated horizon, so it is treated as annual churn).
+SOURCES = {
+    "synthetic": dict(
+        predictions_file="churn_predictions.csv",
+        dataset=DATA_PATH / "customer_intelligence.csv",
+        output_dir=OUTPUT_DIR,
+        periods_per_year=4,
+    ),
+    "kaggle": dict(
+        predictions_file="churn_predictions_kaggle.csv",
+        dataset=DATA_PATH / "customer_intelligence_kaggle.csv",
+        output_dir=OUTPUT_DIR / "kaggle",
+        periods_per_year=1,
+    ),
+}
 
 # ------------------------------------------- annual margin (EUR / year)
 NET_INTEREST_MARGIN = 0.015       # 1.5% earned on deposit balance
@@ -20,7 +44,6 @@ COMPLAINT_COST = 15.0             # handling cost per complaint ticket
 CLV_HORIZON_YEARS = 5
 DISCOUNT_RATE = 0.10
 BASELINE_ANNUAL_RETENTION = 0.85  # retention of a "healthy" customer
-QUARTERS_PER_YEAR = 4
 
 # ------------------------------------------------------ risk / value tiers
 HIGH_RISK_THRESHOLD = 0.35    # predicted next-quarter churn probability

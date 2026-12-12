@@ -1,8 +1,5 @@
 import pandas as pd
 
-from src.customer_intelligence import config
-from src.utils import load_data
-
 PROFILE_COLUMNS = [
     "age", "tenure", "credit_score", "estimated_salary", "balance",
     "products_number", "credit_card", "active_member", "tx_amount_12m",
@@ -12,15 +9,7 @@ PROFILE_COLUMNS = [
 ]
 
 
-def attach_segments(df: pd.DataFrame) -> pd.DataFrame:
-    seg = load_data(config.SEGMENTS_FILE)[["customer_id", config.SEGMENT_COLUMN]]
-    out = df.merge(seg, on="customer_id", how="left", validate="one_to_one")
-    if out[config.SEGMENT_COLUMN].isna().any():
-        raise ValueError("Some customers have no segment label")
-    return out.rename(columns={config.SEGMENT_COLUMN: "segment_id"})
-
-
-def _persona(row: pd.Series, overall: pd.Series) -> str:
+def _persona_synthetic(row: pd.Series, overall: pd.Series) -> str:
     if row["balance"] >= 2.0 * overall["balance"]:
         return "Affluent Savers"
     if row["estimated_salary"] >= 1.6 * overall["estimated_salary"]:
@@ -35,12 +24,41 @@ def _persona(row: pd.Series, overall: pd.Series) -> str:
             else "Disengaged Single-product Users")
 
 
-def name_personas(df: pd.DataFrame) -> dict:
-    means = df.groupby("segment_id")[PROFILE_COLUMNS].mean()
-    overall = df[PROFILE_COLUMNS].mean()
+def _persona_kaggle(row: pd.Series, overall: pd.Series) -> str:
+    """Kaggle clusters split first on balance (zero vs. ~EUR 110k), then on
+    credit card, activity, salary and tenure."""
+    if row["balance"] >= overall["balance"]:
+        if row["credit_card"] < 0.5:
+            return "Card-less Depositors"
+        if row["active_member"] >= 0.5:
+            if row["estimated_salary"] >= 1.3 * overall["estimated_salary"]:
+                return "Affluent Active Savers"
+            if row["estimated_salary"] <= 0.7 * overall["estimated_salary"]:
+                return "Thrifty Savers"
+            return "Engaged Savers"
+        return ("Dormant Long-tenure Depositors" if row["tenure"] >= 1.3 * overall["tenure"]
+                else "New Inactive Depositors")
+    if row["credit_card"] < 0.5:
+        return "Debit-only Transactional Users"
+    return ("Engaged Everyday Spenders" if row["active_member"] >= 0.5
+            else "Inactive Transactional Users")
+
+
+PERSONA_RULES = {"synthetic": _persona_synthetic, "kaggle": _persona_kaggle}
+
+
+def profile_columns(df: pd.DataFrame) -> list[str]:
+    return [c for c in PROFILE_COLUMNS if c in df.columns]
+
+
+def name_personas(df: pd.DataFrame, source: str = "synthetic") -> dict:
+    cols = profile_columns(df)
+    means = df.groupby("segment_id")[cols].mean()
+    overall = df[cols].mean()
+    rule = PERSONA_RULES[source]
     names, seen = {}, {}
     for seg_id, row in means.iterrows():
-        name = _persona(row, overall)
+        name = rule(row, overall)
         seen[name] = seen.get(name, 0) + 1
         names[seg_id] = name if seen[name] == 1 else f"{name} {seen[name]}"
     return names
@@ -49,7 +67,7 @@ def name_personas(df: pd.DataFrame) -> dict:
 def segment_profiles(df: pd.DataFrame) -> pd.DataFrame:
     """One row per segment: size, behaviour, churn, value and priority mix."""
     g = df.groupby(["segment_id", "persona"])
-    prof = g[PROFILE_COLUMNS].mean()
+    prof = g[profile_columns(df)].mean()
     prof.insert(0, "customers", g.size())
     prof.insert(1, "share_of_customers", prof["customers"] / len(df))
     prof["actual_churn_rate"] = g["churn"].mean()

@@ -57,6 +57,70 @@ PERSONA_STRATEGIES = {
         channel="Automated email/SMS (low cost), call only for high CLV",
         kpi="Re-activation rate, churn rate, cost per saved customer",
     ),
+    # ---- personas found in the Kaggle "Bank Customer Churn" data ----
+    "Affluent Active Savers": dict(
+        objective="Protect high balances of high-income, engaged customers",
+        strategy="Premium / private-banking tier, wealth & investment cross-sell",
+        offer="Loyalty savings rate bonus, premium card upgrade, free financial-planning session",
+        channel="Relationship manager call + secure in-app message",
+        kpi="Balance retained, products per customer",
+    ),
+    "Thrifty Savers": dict(
+        objective="Keep loyal savers who hold large balances relative to income",
+        strategy="Competitive savings rates, goal-based saving tools, fee transparency",
+        offer="Fixed-term deposit bonus, fee-free account guarantee",
+        channel="In-app / email savings offers",
+        kpi="Balance retained, churn rate",
+    ),
+    "Engaged Savers": dict(
+        objective="Deepen relationship with engaged depositors",
+        strategy="Second-product bundle and loyalty programme",
+        offer="Bundle discount, savings rate bonus",
+        channel="In-app offers",
+        kpi="Products per customer, balance growth",
+    ),
+    "New Inactive Depositors": dict(
+        objective="Activate new customers who parked money but do not use the bank",
+        strategy="Early-life onboarding, welcome call, first-90-days activation journey",
+        offer="Activation cashback, savings rate bonus for staying 12 months",
+        channel="Welcome call for high balances + onboarding email/app journey",
+        kpi="Activation rate, balance retained in year 1",
+    ),
+    "Dormant Long-tenure Depositors": dict(
+        objective="Re-engage long-standing depositors who stopped being active",
+        strategy="Loyalty recognition, rate review, relationship review meeting",
+        offer="Anniversary rate bonus, fee refund, premium upgrade",
+        channel="Relationship manager call, letter/email",
+        kpi="Re-activation rate, balance retained",
+    ),
+    "Card-less Depositors": dict(
+        objective="Raise switching cost of depositors with no card",
+        strategy="Pre-approved credit card cross-sell, engagement through card spend",
+        offer="First-year fee-free credit card, welcome cashback",
+        channel="In-app pre-approved offer + email",
+        kpi="Card take-up, active rate",
+    ),
+    "Engaged Everyday Spenders": dict(
+        objective="Turn active zero-balance spenders into depositors",
+        strategy="Salary-domiciliation and savings products for transactional customers",
+        offer="Round-up savings, bonus for salary switch",
+        channel="Push notifications, in-app cards",
+        kpi="Balance growth, salary inflow captured",
+    ),
+    "Inactive Transactional Users": dict(
+        objective="Re-activate low-balance, inactive card holders at low cost",
+        strategy="Automated win-back journey on card usage",
+        offer="Time-limited cashback on next card spend",
+        channel="Automated email/SMS",
+        kpi="Re-activation rate, cost per saved customer",
+    ),
+    "Debit-only Transactional Users": dict(
+        objective="Add a second product to low-balance customers without a card",
+        strategy="Low-cost digital cross-sell of entry credit card",
+        offer="No-fee starter card",
+        channel="Push notifications, email",
+        kpi="Card take-up, churn rate",
+    ),
 }
 
 PRIORITY_ACTIONS = {
