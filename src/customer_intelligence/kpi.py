@@ -23,14 +23,15 @@ def portfolio_kpis(df: pd.DataFrame, target: pd.Series | None = None) -> dict:
     value_saved = camp["expected_value_saved"].sum()
     return {
         "customers": len(df),
-        "observed_churn_rate": df["churn"].mean(),
         "predicted_churn_rate": df["churn_probability"].mean(),
+        "expected_churners": df["churn_probability"].sum(),
         "avg_annual_margin": df["annual_margin"].mean(),
         "avg_clv": df["clv"].mean(),
         "total_clv": df["clv"].sum(),
         "avg_clv_potential": df["clv_potential"].mean(),
         "expected_value_loss": df["expected_value_loss"].sum(),
         "campaign_customers": len(camp),
+        "campaign_predicted_churn_rate": camp["churn_probability"].mean(),
         "retention_cost": cost,
         "retention_cost_per_customer": cost / max(len(camp), 1),
         "expected_customers_saved": saved,

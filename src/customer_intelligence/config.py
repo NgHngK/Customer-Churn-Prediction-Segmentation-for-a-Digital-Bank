@@ -3,34 +3,29 @@ from pathlib import Path
 from src.utils import DATA_PATH, PROJECT_ROOT
 
 # ---------------------------------------------------------------- inputs
-MASTER_FILE = "customer_master_clean.csv"
-SEGMENTS_FILE = "customer_segments.csv"
-SEGMENT_COLUMN = "kmeans_cluster"
-OUTPUT_DIR: Path = PROJECT_ROOT / "customer_intelligence" / "outputs"
+MODELS_DIR: Path = PROJECT_ROOT / "models"
+MODEL_RESULTS_FILE: Path = MODELS_DIR / "results.json"
+OUTPUT_ROOT: Path = PROJECT_ROOT / "customer_intelligence" / "outputs"
 
-KAGGLE_RAW_FILE: Path = PROJECT_ROOT / "data" / "raw" / "Bank Customer Churn Prediction.csv"
-# Same features / k as models/clustering (preprocessing.py + train_kmeans)
-CLUSTER_FEATURES = ["credit_score", "tenure", "balance", "products_number",
-                    "estimated_salary", "credit_card", "active_member"]
-N_CLUSTERS = 8
-
-# Per data source: where predictions come from, where outputs go, and how many
-# churn-label periods make one year (synthetic label = next quarter; the Kaggle
-# label has no stated horizon, so it is treated as annual churn).
+# Per data source: input customer table, where outputs go, and how many
+# churn-label periods make one year (the model learns the label's horizon:
+# synthetic label = churn next quarter -> 4; the Kaggle label used by the
+# merged file has no stated horizon, so it is treated as annual churn -> 1).
 SOURCES = {
-    "synthetic": dict(
-        predictions_file="churn_predictions.csv",
-        dataset=DATA_PATH / "customer_intelligence.csv",
-        output_dir=OUTPUT_DIR,
-        periods_per_year=4,
-    ),
-    "kaggle": dict(
-        predictions_file="churn_predictions_kaggle.csv",
-        dataset=DATA_PATH / "customer_intelligence_kaggle.csv",
-        output_dir=OUTPUT_DIR / "kaggle",
+    "merged": dict(   # Kaggle customers + synthetic behaviour (what models/ trains on)
+        input=PROJECT_ROOT / "data" / "final_data" / "customer_master_merged.csv",
+        dataset=DATA_PATH / "customer_intelligence_merged.csv",
+        output_dir=OUTPUT_ROOT / "merged",
         periods_per_year=1,
     ),
+    "synthetic": dict(  # fully synthetic customers from Data Engineering
+        input=DATA_PATH / "customer_master_clean.csv",
+        dataset=DATA_PATH / "customer_intelligence.csv",
+        output_dir=OUTPUT_ROOT / "synthetic",
+        periods_per_year=4,
+    ),
 }
+DEFAULT_SOURCE = "merged"
 
 # ------------------------------------------- annual margin (EUR / year)
 NET_INTEREST_MARGIN = 0.015       # 1.5% earned on deposit balance
@@ -46,7 +41,7 @@ DISCOUNT_RATE = 0.10
 BASELINE_ANNUAL_RETENTION = 0.85  # retention of a "healthy" customer
 
 # ------------------------------------------------------ risk / value tiers
-HIGH_RISK_THRESHOLD = 0.35    # predicted next-quarter churn probability
+HIGH_RISK_THRESHOLD = 0.35    # predicted churn probability
 MEDIUM_RISK_THRESHOLD = 0.15
 HIGH_VALUE_QUANTILE = 0.75    # on potential CLV
 LOW_VALUE_QUANTILE = 0.25

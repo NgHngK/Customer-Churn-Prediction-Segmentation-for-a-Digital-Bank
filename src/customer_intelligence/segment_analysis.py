@@ -3,75 +3,48 @@ import pandas as pd
 PROFILE_COLUMNS = [
     "age", "tenure", "credit_score", "estimated_salary", "balance",
     "products_number", "credit_card", "active_member", "tx_amount_12m",
-    "avg_monthly_tx_2025", "avg_monthly_logins_2025", "recency_days",
-    "mobile_tx_share", "complaints_12m", "unresolved_complaints_12m",
-    "net_cashflow_12m",
+    "avg_monthly_tx_2025", "avg_monthly_amount_2025", "avg_monthly_logins_2025",
+    "recency_days", "mobile_tx_share", "tx_trend_slope_12m", "failed_tx_rate",
+    "complaints_12m", "unresolved_complaints_12m", "net_cashflow_12m",
 ]
 
 
-def _persona_synthetic(row: pd.Series, overall: pd.Series) -> str:
-    if row["balance"] >= 2.0 * overall["balance"]:
-        return "Affluent Savers"
-    if row["estimated_salary"] >= 1.6 * overall["estimated_salary"]:
-        return "Prosperous Professionals"
-    if row["products_number"] >= 2.3 and row["tenure"] >= 6:
-        return ("Loyal Card-holding Veterans" if row["credit_card"] >= 0.5
-                else "Loyal Debit-only Veterans")
-    if row["active_member"] >= 0.5:
-        return ("Engaged Card Starters" if row["credit_card"] >= 0.5
-                else "Active Basic Users")
-    return ("Dormant Card-holders" if row["credit_card"] >= 0.5
-            else "Disengaged Single-product Users")
-
-
-def _persona_kaggle(row: pd.Series, overall: pd.Series) -> str:
-    """Kaggle clusters split first on balance (zero vs. ~EUR 110k), then on
-    credit card, activity, salary and tenure."""
-    if row["balance"] >= overall["balance"]:
-        if row["credit_card"] < 0.5:
-            return "Card-less Depositors"
-        if row["active_member"] >= 0.5:
-            if row["estimated_salary"] >= 1.3 * overall["estimated_salary"]:
-                return "Affluent Active Savers"
-            if row["estimated_salary"] <= 0.7 * overall["estimated_salary"]:
-                return "Thrifty Savers"
-            return "Engaged Savers"
-        return ("Dormant Long-tenure Depositors" if row["tenure"] >= 1.3 * overall["tenure"]
-                else "New Inactive Depositors")
-    if row["credit_card"] < 0.5:
-        return "Debit-only Transactional Users"
-    return ("Engaged Everyday Spenders" if row["active_member"] >= 0.5
-            else "Inactive Transactional Users")
-
-
-PERSONA_RULES = {"synthetic": _persona_synthetic, "kaggle": _persona_kaggle}
+def _persona(row: pd.Series, overall: pd.Series) -> str:
+    """Clusters are built on behaviour only (models/clustering, log_clip):
+    name them by app logins and transaction frequency vs. the whole book."""
+    logins = row["avg_monthly_logins_2025"] >= overall["avg_monthly_logins_2025"]
+    tx = row["avg_monthly_tx_2025"] >= overall["avg_monthly_tx_2025"]
+    if logins and tx:
+        return "Engaged Digital Users"
+    if not logins and not tx:
+        return "Disengaged Low-activity Users"
+    return "App-only Browsers" if logins else "Offline Transactors"
 
 
 def profile_columns(df: pd.DataFrame) -> list[str]:
     return [c for c in PROFILE_COLUMNS if c in df.columns]
 
 
-def name_personas(df: pd.DataFrame, source: str = "synthetic") -> dict:
+def name_personas(df: pd.DataFrame) -> dict:
     cols = profile_columns(df)
     means = df.groupby("segment_id")[cols].mean()
     overall = df[cols].mean()
-    rule = PERSONA_RULES[source]
     names, seen = {}, {}
     for seg_id, row in means.iterrows():
-        name = rule(row, overall)
+        name = _persona(row, overall)
         seen[name] = seen.get(name, 0) + 1
         names[seg_id] = name if seen[name] == 1 else f"{name} {seen[name]}"
     return names
 
 
 def segment_profiles(df: pd.DataFrame) -> pd.DataFrame:
-    """One row per segment: size, behaviour, churn, value and priority mix."""
-    g = df.groupby(["segment_id", "persona"])
+    """One row per segment: size, behaviour, predicted churn, value and priority mix."""
+    g = df.groupby(["segment_id", "segment_label", "persona"])
     prof = g[profile_columns(df)].mean()
     prof.insert(0, "customers", g.size())
     prof.insert(1, "share_of_customers", prof["customers"] / len(df))
-    prof["actual_churn_rate"] = g["churn"].mean()
-    prof["avg_churn_probability"] = g["churn_probability"].mean()
+    prof["predicted_churn_rate"] = g["churn_probability"].mean()
+    prof["high_risk_share"] = g["risk_tier"].apply(lambda s: (s == "High").mean())
     prof["avg_annual_margin"] = g["annual_margin"].mean()
     prof["avg_clv"] = g["clv"].mean()
     prof["avg_clv_potential"] = g["clv_potential"].mean()

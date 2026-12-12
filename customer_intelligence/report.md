@@ -1,332 +1,289 @@
-# Báo cáo Customer Intelligence — Kết hợp Churn, Phân khúc và CLV
+# Customer Intelligence Report — Final (Merged) Dataset
 
-Chạy lại toàn bộ pipeline:
-
-- Dữ liệu sinh (báo cáo này): `python -m src.customer_intelligence.pipeline`
-- Dữ liệu Kaggle thật: `python -m src.customer_intelligence.pipeline --data kaggle`. Kết quả nằm ở [report_kaggle.md](report_kaggle.md); so sánh nhanh ở mục 9.
-
-## 0. Tóm tắt điều hành
-
-- **Tỷ lệ churn quý tới là 17,4%** (1.741/10.000 khách). Mô hình dự báo trung bình 16,8%.
-- **Tổng CLV (đã điều chỉnh rủi ro, 5 năm) ≈ €8,84 triệu**, bình quân €884/khách. **Giá trị kỳ vọng bị mất do churn ≈ €1,98 triệu.**
-- **Rủi ro và giá trị không nằm cùng một chỗ:**
-  - Hai nhóm *Disengaged Single-product Users* và *Dormant Card-holders* chỉ có 33% khách hàng nhưng gánh **43% giá trị kỳ vọng bị mất**, với churn 27–29%.
-  - *Affluent Savers* chỉ chiếm 7% khách nhưng nắm **36% tổng CLV**. Churn của nhóm thấp (9,9%), nhưng mỗi khách rời đi là mất rất nhiều giá trị: nhóm này gây 17,7% tổng giá trị bị mất.
-- **1.533 khách hàng ưu tiên cao** (P1 + P2, 15% danh mục) có churn thực tế là **40,6%**, gấp 2,3 lần trung bình. Chiến dịch chỉ nhắm vào nhóm này:
-  - tốn khoảng **€81,6 nghìn**;
-  - kỳ vọng giữ lại khoảng **143 khách**, tương đương **€240 nghìn CLV**;
-  - **ROI ≈ 1,9×** (theo các giả định ở mục 2.4).
+Re-run: `python -m src.customer_intelligence.pipeline` (this dataset is the default).
 
 ---
 
-## 1. Dữ liệu đầu vào và cách kết hợp
+## 0. Executive summary
 
-| Nguồn | File | Nội dung dùng |
-|---|---|---|
-| Data Engineering | `data/processed/customer_master_clean.csv` | Hồ sơ, số dư, giao dịch 12 tháng, khiếu nại, nhãn `churn` |
-| Model – Clustering | `data/processed/customer_segments.csv` | `kmeans_cluster` (k = 8), output của `models/clustering/main.py` |
-| Model – Classification | `data/processed/churn_predictions.csv` (*chưa có*) | `churn_probability` |
-
-Pipeline thực hiện các bước sau, mỗi bước là một module trong `src/customer_intelligence/`:
-
-1. `churn_scoring.py`: gắn xác suất churn cho từng khách.
-2. `segment_analysis.py`: gắn segment, đặt persona và lập hồ sơ cho từng segment.
-3. `clv.py`: tính biên lợi nhuận năm và CLV.
-4. `prioritization.py`: chia khách theo tầng rủi ro × tầng giá trị để ra mức ưu tiên.
-5. `kpi.py`: tính chi phí giữ chân, giá trị cứu được và ROI.
-6. `recommendation.py`: gán chiến lược cho từng persona và hành động cho từng khách.
-
-> ⚠️ **Xác suất churn hiện là baseline tạm thời.** Phần Model chưa xuất file dự đoán churn. Trong lúc chờ, `churn_scoring.py` dùng `HistGradientBoostingClassifier` với dự đoán **out-of-fold 5-fold**, nên không khách nào được chấm điểm bởi mô hình đã thấy nhãn của chính họ. **AUC = 0,771.**
->
+- **The predicted churn rate is 20.3%**, i.e. about **2,027 customers** out of 10,000 are expected to leave. Probabilities come from the **Model team's XGBoost** (the best model, ROC-AUC 0.873 according to `models/results.json`).
+- **Total CLV (risk-adjusted, 5 years) ≈ €26.7M**, an average of €2,674 per customer. **Expected value loss from churn ≈ €7.02M.**
+- **Two behavioural segments**:
+  - *Engaged Digital Users* (55% of customers): predicted churn 15.7%, holding **61% of total CLV**.
+  - *Disengaged Low-activity Users* (45% of customers): predicted churn **25.8%**, carrying **57% of the expected value loss**.
+- **Value and risk are concentrated in customers with a balance.** 36% of customers have a zero balance but account for only 0.7% of the expected value loss. The *Disengaged with a balance* group alone (2,902 customers, average balance €120k) accounts for **56% of the expected value loss**.
+- **2,099 high-priority customers** (21% of the portfolio) have an average predicted churn probability of **52.4%**, 2.6 times the average. A campaign targeting only this group:
+  - costs about **€232k**;
+  - is expected to retain about **255 customers**, worth **€1.19M in CLV**;
+  - **ROI ≈ 4.1×** (under the assumptions in section 2.4).
+- **Behavioural segments alone do not explain churn.** The strongest factors are still **country (Germany: 32%), age 41–60 (34–54%) and number of products**. Of the 2,099 high-priority customers, 54% are in Germany and 68% are aged 41–60. The strategy therefore needs to combine segments with these factors (section 5).
 
 ---
 
-## 2. Định nghĩa KPI kinh doanh
 
-### 2.1 Tỷ lệ churn
+## 1. Business KPI definitions
 
-- **Observed churn rate** = số khách có `churn = 1` / tổng số khách. Theo định nghĩa của Data Engineering, `churn = 1` nghĩa là khách đóng tài khoản hoặc ngủ đông ≥ 90 ngày trong Q1/2026.
-- **Predicted churn rate** = trung bình `churn_probability`. Đây là chỉ số dùng cho dự báo và phân bổ ngân sách.
+### 1.1 Churn rate
 
-### 2.2 Customer Lifetime Value (CLV)
+- **Predicted churn rate** = the mean of the model's `churn_probability`.
+- **Expected churners** = the sum of `churn_probability`, i.e. the number of customers expected to leave.
+- The report does not use the observed churn rate from the dataset's label.
 
-Biên lợi nhuận năm của mỗi khách (EUR/năm, chặn dưới tại 0):
-
-```
-annual_margin = 1,5% × balance                 (thu nhập lãi thuần trên tiền gửi)
-              + 0,25% × tx_amount_12m          (phí / interchange trên giao dịch thành công)
-              + €40 × (products_number − 1)    (doanh thu sản phẩm bổ sung)
-              + €30 × credit_card              (phí thẻ + lãi thẻ)
-              − €25                            (chi phí phục vụ khách hàng số)
-              − €15 × complaints_12m           (chi phí xử lý khiếu nại)
-```
-
-Từ biên lợi nhuận năm, tính CLV với chân trời H = 5 năm và chiết khấu d = 10%:
+### 1.2 CLV
 
 ```
-annual_retention r = (1 − p_quý)^4     (giả định hazard không đổi)
-CLV               = Σ_{t=1..5} annual_margin × r^t / (1 + d)^t
+annual_margin = 1.5% × balance + 0.25% × tx_amount_12m
+              + €40 × (products_number − 1) + €30 × credit_card
+              − €25 − €15 × complaints_12m                    (floored at 0)
+annual_retention r = 1 − p
+CLV           = Σ_{t=1..5} annual_margin × r^t / 1.1^t
+clv_potential = CLV with r = 85%   (the value the bank loses if the customer leaves)
+expected_value_loss = p × clv_potential
 ```
 
-Pipeline xuất ba chỉ số giá trị:
+### 1.3 Retention cost and ROI
 
-| Chỉ số | Ý nghĩa |
-|---|---|
-| `clv` | CLV đã điều chỉnh rủi ro: giá trị kỳ vọng khi xét đến xác suất churn của chính khách đó |
-| `clv_potential` | CLV nếu khách được giữ ở mức "khỏe mạnh" (retention năm 85%): giá trị ngân hàng sẽ mất nếu khách rời đi |
-| `expected_value_loss` | `churn_probability × clv_potential`: giá trị kỳ vọng bị mất |
-
-### 2.3 Chi phí giữ chân (Retention cost)
-
-Với mỗi khách: `retention_cost = chi phí liên hệ + ưu đãi`. Ưu đãi được tính bằng một tỷ lệ của `annual_margin` và bị chặn trong khoảng min–max.
-
-| Mức ưu tiên | Kênh / hành động | Chi phí liên hệ | Ưu đãi | Tỷ lệ cứu giả định |
+| Priority level | Action | Contact cost | Incentive | Assumed save rate |
 |---|---|---|---|---|
-| P1 – Save now | Chuyên viên quan hệ khách hàng (RM) gọi + ưu đãi riêng | €40 | 10% margin, €20–200 | 30% |
-| P2 – Save efficiently | Ưu đãi số có mục tiêu | €8 | 5% margin, €10–60 | 20% |
-| P3 – Nurture | Hành trình loyalty / engagement | €3 | — | 5% |
-| P4 – Low touch | Truyền thông tiêu chuẩn | €0,5 | — | 0% |
+| P1 – Save now | RM call within 7 days + personal offer | €40 | 10% of margin, €20–200 | 30% |
+| P2 – Save efficiently | Targeted digital offer | €8 | 5% of margin, €10–60 | 20% |
+| P3 – Nurture | Loyalty / engagement journey | €3 | — | 5% |
+| P4 – Low touch | Standard communication | €0.5 | — | 0% |
 
-Các KPI dẫn xuất:
+`expected_value_saved = p × save_rate × clv_potential`, `expected_net_benefit = expected_value_saved − retention_cost`, `ROI = (Σ value saved − Σ cost) / Σ cost`.
 
-```
-expected_customers_saved = p × save_rate
-expected_value_saved     = p × save_rate × clv_potential
-expected_net_benefit     = expected_value_saved − retention_cost
-cost_per_saved_customer  = Σ retention_cost / Σ expected_customers_saved
-campaign_roi             = (Σ expected_value_saved − Σ retention_cost) / Σ retention_cost
-```
+### 1.4 Assumptions
 
-### 2.4 Giả định
-
-Tất cả tham số dưới đây đều là **giả định của nhóm**, không có trong dữ liệu. Chúng được đặt tập trung trong `src/customer_intelligence/config.py`.
-
-| Tham số | Giá trị | Ghi chú |
-|---|---|---|
-| Biên lãi thuần trên tiền gửi | 1,5% | Mức phổ biến ở ngân hàng bán lẻ khu vực EU |
-| Phí trên giao dịch | 0,25% | Interchange cho thẻ ghi nợ / tín dụng tại EU khoảng 0,2–0,3% |
-| Doanh thu mỗi sản phẩm thêm / thẻ | €40 / €30 mỗi năm | Giả định |
-| Chi phí phục vụ / chi phí mỗi khiếu nại | €25 / €15 | Giả định |
-| Chân trời CLV / chiết khấu | 5 năm / 10% | Giả định |
-| Retention "khỏe mạnh" | 85%/năm | Giả định |
-| Tỷ lệ cứu theo mức ưu tiên | 30 / 20 / 5 / 0% | **Giả định quan trọng nhất**; nên hiệu chỉnh bằng A/B test |
-
-**Lưu ý khi đọc kết quả:**
-
-- Các con số tuyệt đối về CLV và ROI phụ thuộc mạnh vào những giả định trên. **Thứ hạng giữa các segment và giữa các khách hàng ổn định hơn nhiều** so với giá trị tuyệt đối.
-- 9,6% khách có `annual_margin = 0`, chủ yếu là tài khoản không có số dư và giao dịch ít.
+Interest margin 1.5%, transaction fee 0.25%, €40 per additional product, €30 per card, €25 cost to serve, €15 per complaint, 5-year horizon, 10% discount rate, "healthy" retention 85%, save rates 30/20/5/0%. All of these are **team assumptions** (`src/customer_intelligence/config.py`). The absolute CLV and ROI figures depend heavily on them; **the ranking between groups and between customers is much more stable**.
 
 ---
 
-## 3. KPI danh mục
+## 2. Portfolio KPIs
 
-| KPI | Giá trị |
+| KPI | Value |
 |---|---|
-| Số khách hàng | 10.000 |
-| Tỷ lệ churn quan sát (Q1/2026) | **17,4%** |
-| Tỷ lệ churn dự báo (trung bình p) | 16,8% |
-| Biên lợi nhuận năm bình quân | €562 |
-| CLV bình quân (điều chỉnh rủi ro) | **€884** |
-| Tổng CLV | **€8,84 triệu** |
-| CLV tiềm năng bình quân | €1.384 |
-| Giá trị kỳ vọng bị mất do churn | **€1,98 triệu** |
+| Customers | 10,000 |
+| Predicted churn rate (mean p) | **20.3%** |
+| Expected churners (Σ p) | **2,027** |
+| Average annual margin | €1,192 |
+| Average CLV (risk-adjusted) | **€2,674** |
+| Total CLV | **€26.7M** |
+| Average potential CLV | €2,935 |
+| Expected value loss from churn | **€7.02M** |
 
-So sánh hai phương án chiến dịch giữ chân:
+Note: 36.2% of customers have a zero balance; 3.3% have `annual_margin = 0`.
 
-| KPI chiến dịch | Liên hệ mọi tầng (P1–P4) | **Chỉ nhóm ưu tiên cao** |
+Comparison of the two campaign options:
+
+| Campaign KPI | Contact every tier (P1–P4) | **High-priority only** |
 |---|---|---|
-| Số khách được tác động | 10.000 | **1.533** |
-| Tổng chi phí giữ chân | €94,6k | €81,6k |
-| Chi phí giữ chân / khách | €9,5 | €53,2 |
-| Số khách kỳ vọng giữ được | 172,6 | 143,5 |
-| Chi phí / khách giữ được | €548 | €569 |
-| Giá trị CLV kỳ vọng giữ được | €276k | €240k |
-| ROI | 1,92× | **1,94×** |
+| Customers contacted | 10,000 | **2,099** |
+| Predicted churn of the contacted group | 20.3% | **52.4%** |
+| Total retention cost | €242.6k | €231.8k |
+| Retention cost / customer | €24.3 | €110.4 |
+| Customers expected to be saved | 283.7 | 255.2 |
+| Cost / customer saved | €855 | €908 |
+| Expected CLV saved | €1.26M | €1.19M |
+| ROI | 4.19× | **4.12×** |
 
-ROI theo từng mức ưu tiên:
+ROI by priority level:
 
-| Mức ưu tiên | Số khách | Churn thực tế | p TB | CLV tiềm năng TB | Giá trị kỳ vọng mất | Chi phí | Giá trị cứu được | ROI |
-|---|---|---|---|---|---|---|---|---|
-| P1 – Save now | 177 | 42,4% | 0,51 | €3.068 | €281k | €28,4k | €84,4k | 1,97× |
-| P2 – Save efficiently | 1.365 | 40,2% | 0,43 | €1.762 | €779k | €53,4k | €155,7k | 1,92× |
-| P3 – Nurture | 3.443 | 17,9% | 0,17 | €2.404 | €723k | €10,3k | €36,1k | 2,50× |
-| P4 – Low touch | 5.015 | 10,0% | 0,09 | €522 | €192k | €2,5k | €0 | — |
+| Priority level | Customers | Predicted churn | Avg potential CLV | Expected value loss | Cost | Value saved | ROI |
+|---|---|---|---|---|---|---|---|
+| P1 – Save now | 548 | 64.5% | €5,641 | €1.99M | €131.4k | €598.0k | 3.55× |
+| P2 – Save efficiently | 1,555 | 48.1% | €4,393 | €2.94M | €100.5k | €588.6k | 4.86× |
+| P3 – Nurture | 2,709 | 20.8% | €4,109 | €1.45M | €8.1k | €72.4k | 7.91× |
+| P4 – Low touch | 5,188 | 7.0% | €1,600 | €0.63M | €2.6k | €0 | — |
 
-**Nhận xét:**
+**Observations:**
 
-- Khoảng 86% ngân sách nên dồn vào P1 và P2. Hai nhóm này chiếm **54% giá trị kỳ vọng bị mất** dù chỉ có 15% số khách.
-- P3 có ROI cao vì chi phí rất thấp và nhóm này gồm nhiều khách giá trị cao nhưng rủi ro thấp. Tuy vậy, ROI này dựa vào tỷ lệ cứu 5% vốn chưa được kiểm chứng. Nên coi P3 là chương trình nuôi dưỡng chi phí thấp, chưa nên tăng ngân sách cho nhóm này.
-- P4 không nên chi thêm ngoài truyền thông tiêu chuẩn.
-
----
-
-## 4. Phân tích phân khúc và persona
-
-### 4.1 Phương pháp đặt tên persona
-
-Dữ liệu phân khúc lấy từ K-Means k = 8 của phần Model, chạy trên 7 biến: `credit_score`, `tenure`, `balance`, `products_number`, `estimated_salary`, `credit_card`, `active_member`. E-Means cho ra cụm gần như trùng với K-Means.
-
-Persona được gán **bằng quy tắc dựa trên trung bình của từng cụm**, không gán cứng theo số thứ tự cụm. Vì vậy nếu chạy lại clustering và số cụm bị đổi thứ tự, persona vẫn đúng. Các quy tắc được xét lần lượt:
-
-1. Số dư trung bình ≥ 2× trung bình toàn bộ → **Affluent Savers**
-2. Thu nhập trung bình ≥ 1,6× trung bình toàn bộ → **Prosperous Professionals**
-3. Số sản phẩm ≥ 2,3 và tenure ≥ 6 năm → **Loyal … Veterans** (chia tiếp theo có thẻ tín dụng hay không)
-4. Các cụm còn lại, chia theo `active_member` và `credit_card`:
-   - Active + có thẻ → **Engaged Card Starters**
-   - Active + không thẻ → **Active Basic Users**
-   - Inactive + có thẻ → **Dormant Card-holders**
-   - Inactive + không thẻ → **Disengaged Single-product Users**
-
-### 4.2 Hồ sơ phân khúc
-
-| Persona (cụm) | Số khách | Tuổi | Tenure | Thu nhập | Số dư | Số SP | Thẻ TD | Active | Giao dịch 12T | Login/tháng | Recency (ngày) |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Disengaged Single-product Users (7) | 1.908 (19%) | 37,6 | 3,6 | €32,5k | €22,7k | 1,24 | 0% | 0% | €6,8k | 8,6 | 7,8 |
-| Dormant Card-holders (1) | 1.375 (14%) | 38,5 | 3,8 | €38,0k | €27,2k | 1,40 | 100% | 0% | €9,5k | 8,5 | 6,4 |
-| Affluent Savers (5) | 670 (7%) | 41,3 | 6,7 | €76,1k | **€148,2k** | 2,98 | 68% | 55% | €36,7k | 18,2 | 4,5 |
-| Active Basic Users (4) | 1.808 (18%) | 37,4 | 3,0 | €31,5k | €16,9k | 1,18 | 0% | 100% | €13,4k | 25,2 | 4,8 |
-| Engaged Card Starters (0) | 1.322 (13%) | 38,6 | 3,3 | €36,7k | €20,7k | 1,36 | 100% | 100% | €17,3k | 25,1 | 4,3 |
-| Prosperous Professionals (3) | 652 (7%) | 40,8 | 3,5 | **€87,7k** | €40,7k | 2,82 | 74% | 70% | €32,7k | 20,1 | 4,7 |
-| Loyal Debit-only Veterans (6) | 1.143 (11%) | 42,1 | 7,8 | €40,1k | €34,5k | 2,72 | 0% | 77% | €19,6k | 21,4 | 4,8 |
-| Loyal Card-holding Veterans (2) | 1.122 (11%) | 43,3 | 7,9 | €44,0k | €28,8k | 2,95 | 100% | 76% | €23,2k | 20,8 | 4,6 |
-
-### 4.3 Churn × CLV theo phân khúc
-
-| Persona | Churn thực tế | p TB | Margin/năm | CLV TB | % tổng CLV | Giá trị kỳ vọng mất | % giá trị mất | KH ưu tiên cao |
-|---|---|---|---|---|---|---|---|---|
-| Disengaged Single-product Users | **28,7%** | 0,28 | €339 | €208 | 4,5% | €462k | **23,4%** | 544 |
-| Dormant Card-holders | **27,0%** | 0,26 | €443 | €330 | 5,1% | €395k | **20,0%** | 383 |
-| Affluent Savers | 9,9% | 0,09 | €2.381 | **€4.778** | **36,2%** | €351k | 17,7% | 109 |
-| Active Basic Users | 16,9% | 0,17 | €262 | €290 | 5,9% | €213k | 10,8% | 190 |
-| Engaged Card Starters | 17,3% | 0,17 | €364 | €424 | 6,3% | €194k | 9,8% | 157 |
-| Prosperous Professionals | 10,4% | 0,10 | €754 | €1.338 | 9,9% | €133k | 6,7% | 83 |
-| Loyal Debit-only Veterans | 6,6% | 0,07 | €602 | €1.266 | 16,4% | €122k | 6,2% | 33 |
-| Loyal Card-holding Veterans | 6,9% | 0,07 | €564 | €1.235 | 15,7% | €104k | 5,3% | 34 |
-
-**Nhận xét chính:**
-
-1. **Mức độ hoạt động là yếu tố tách churn rõ nhất.** Hai cụm inactive có churn 27–29%, cao hơn hẳn cụm active có hồ sơ tương tự (17%). Recency của hai cụm inactive cũng cao nhất (6–8 ngày) và số lần đăng nhập chỉ bằng một phần ba.
-2. **Số sản phẩm và tenure đi kèm churn thấp.** Hai nhóm "Veterans" có tenure gần 8 năm và khoảng 3 sản phẩm, churn chỉ khoảng 7%. Điều này khớp với logic của bộ dữ liệu: churn giảm dần khi số sản phẩm tăng.
-3. **Affluent Savers đáng lo dù churn thấp.** Dòng tiền ròng 12 tháng của nhóm này là **−€9,9k mỗi khách**, âm nhiều nhất trong các nhóm. Đây là dấu hiệu khách đang rút dần số dư. Mất một khách thuộc nhóm này tương đương mất khoảng 23 khách thuộc nhóm Disengaged (tính theo CLV).
-4. **Thẻ tín dụng không đủ để giữ khách khi họ không hoạt động.** Nhóm Dormant Card-holders có thẻ nhưng churn vẫn gần ngang nhóm Disengaged không có thẻ.
+- P1 and P2 hold only 21% of customers but account for **70% of the expected value loss** and 96% of the budget.
+- Targeting only the high-priority group retains about 94% of the value saved by contacting the whole portfolio.
+- P3 has the highest ROI (7.9×) because its cost is very low (€3/customer), but its absolute value is small (€72k). It is an automated journey that should run in parallel, not the main campaign.
 
 ---
 
-## 5. Khách hàng ưu tiên cao
+## 3. Segments and personas
 
-### 5.1 Ma trận Rủi ro × Giá trị
+### 3.1 Persona naming
 
-Ngưỡng phân tầng:
+Two clusters are built **on behaviour only**. Personas are assigned from the cluster means (`segment_analysis._persona_merged`), based on monthly app logins and monthly transactions compared with the overall average:
 
-- **Rủi ro:** High khi p ≥ 0,35; Medium khi 0,15 ≤ p < 0,35; Low khi p < 0,15.
-- **Giá trị:** theo `clv_potential`. High khi ≥ P75 (€1.964); Low khi < P25 (€189); còn lại là Medium.
+| Cluster | Model team label (`segment_label`) | Persona |
+|---|---|---|
+| 0 | High app engagement / Frequent transaction | **Engaged Digital Users** |
+| 1 | Low app engagement / Low transaction | **Disengaged Low-activity Users** |
 
-| Rủi ro \ Giá trị | High | Medium | Low |
-|---|---|---|---|
-| **High** | **177 → P1** | 882 → P2 | 285 → P3 |
-| **Medium** | 483 → P2 | 1.318 → P3 | 636 → P4 |
-| **Low** | 1.840 → P3 | 2.800 → P4 | 1.579 → P4 |
 
-**Khách hàng ưu tiên cao** (`is_high_priority = True`) là khách thuộc P1 hoặc P2 **và** có `expected_net_benefit > 0`, tức là giá trị kỳ vọng cứu được lớn hơn chi phí. Có **1.533 khách** thỏa điều kiện; 9 khách P2 bị loại vì chi phí lớn hơn lợi ích. Danh sách được xếp hạng theo `expected_net_benefit` (cột `priority_rank`).
+### 3.2 Segment profiles
 
-- Churn thực tế của nhóm này là **40,6%**, so với 17,4% của toàn bộ danh mục.
-- Theo persona: Disengaged 544, Dormant Card-holders 383, Active Basic 190, Engaged Card Starters 157, Affluent Savers 109, Prosperous Professionals 83, Loyal Veterans 67.
+| Metric | Engaged Digital Users | Disengaged Low-activity Users |
+|---|---|---|
+| Customers | 5,464 (55%) | 4,536 (45%) |
+| App logins / month | **23.7** | **9.3** |
+| Transactions / month | **16.8** | **7.8** |
+| Transaction value / month | €1,795 | €786 |
+| Recency (days) | 1.1 | 5.8 |
+| Mobile transaction share | 69% | 60% |
+| Complaints / 12 months | 0.99 | 0.75 |
+| `active_member` (Kaggle) | **81%** | **16%** |
+| Age / tenure | 38.4 / 5.1 | 39.6 / 5.0 |
+| Balance / salary | €76.1k / €102.1k | €76.9k / €97.7k |
+| Products / has credit card | 1.56 / 72% | 1.49 / 69% |
 
-### 5.2 Top 10 khách hàng ưu tiên
+The two clusters are almost identical in balance, salary, age and tenure. They differ only in activity level. The behavioural clusters largely match Kaggle's original `active_member` field (81% vs 16%), because the behavioural data was generated from the customers' existing attributes.
 
-| Hạng | Khách hàng | Persona | p churn | CLV tiềm năng | Chi phí giữ | Lợi ích ròng kỳ vọng |
+### 3.3 Churn × CLV by segment
+
+| Persona | Predicted churn | % high-risk customers | Margin/year | Avg CLV | % of total CLV | Expected value loss | % of value loss | High-priority customers | Budget |
+|---|---|---|---|---|---|---|---|---|---|
+| Disengaged Low-activity Users | **25.8%** | **26.5%** | €1,182 | €2,309 | 39.2% | €3.98M | **56.7%** | 1,225 | €144.1k |
+| Engaged Digital Users | 15.7% | 12.0% | €1,199 | **€2,978** | **60.8%** | €3.04M | 43.3% | 874 | €98.5k |
+
+The two groups have almost the same margin (about €1,190/year). The difference in CLV comes entirely from churn risk.
+
+### 3.4 Further split by balance
+
+With only 2 clusters, each cluster is still very heterogeneous. The variable that separates value most clearly is whether the customer has a balance:
+
+| Group | Customers | Avg balance | Predicted churn | % of total CLV | % of expected value loss | High-priority customers |
 |---|---|---|---|---|---|---|
-| 1 | CUST-105261 | Affluent Savers | 0,74 | €6.701 | €240 | €1.247 |
-| 2 | CUST-102538 | Affluent Savers | 0,71 | €6.557 | €240 | €1.160 |
-| 3 | CUST-103822 | Affluent Savers | 0,63 | €6.793 | €240 | €1.035 |
-| 4 | CUST-106796 | Disengaged Single-product Users | 0,70 | €5.345 | €240 | €877 |
-| 5 | CUST-108804 | Affluent Savers | 0,57 | €6.493 | €240 | €875 |
-| 6 | CUST-108332 | Affluent Savers | 0,75 | €4.710 | €231 | €826 |
-| 7 | CUST-101424 | Affluent Savers | 0,52 | €6.572 | €240 | €784 |
-| 8 | CUST-108049 | Dormant Card-holders | 0,67 | €4.878 | €238 | €744 |
-| 9 | CUST-104356 | Dormant Card-holders | 0,76 | €4.081 | €206 | €720 |
-| 10 | CUST-104393 | Dormant Card-holders | 0,62 | €5.170 | €240 | €715 |
+| **Disengaged + has balance** | 2,902 | €120.3k | **30.1%** | 38.4% | **56.4%** | **1,194** |
+| Engaged + has balance | 3,481 | €119.5k | 18.7% | **59.2%** | 42.9% | 827 |
+| Disengaged + zero balance | 1,634 | €0 | 18.3% | 0.7% | 0.3% | 31 |
+| Engaged + zero balance | 1,983 | €0 | 10.3% | 1.6% | 0.4% | 47 |
 
-Danh sách đầy đủ nằm trong `customer_intelligence/outputs/high_priority_customers.csv`.
+- **99% of the expected value loss sits in the two groups with a balance.** The two zero-balance groups (36% of customers) have almost no value to protect.
+- In both clusters, the model predicts **higher** churn for customers with a balance than for zero-balance customers (30.1% vs 18.3%; 18.7% vs 10.3%). This is a relationship the model learned from the Kaggle dataset.
 
----
+### 3.5 Churn factors outside the clustering features
 
-## 6. Khuyến nghị chiến lược giữ chân theo phân khúc
+The table below gives the average predicted churn probability for each factor, split by segment, and the share of customers classed as high priority.
 
-Các phân khúc được xếp theo tỷ trọng giá trị kỳ vọng bị mất, từ cao xuống thấp.
+| Factor | Overall predicted churn | Disengaged | Engaged | High-priority share |
+|---|---|---|---|---|
+| Germany | **32.0%** | **40.4%** | 25.8% | 45.4% |
+| France | 16.2% | 21.3% | 11.8% | 12.8% |
+| Spain | 16.8% | 21.5% | 12.5% | 12.9% |
+| Age ≤ 30 | 7.9% | 10.2% | 6.6% | 4.9% |
+| Age 31–40 | 12.1% | 14.3% | 10.2% | 10.0% |
+| Age 41–50 | **33.7%** | 38.7% | 28.6% | 41.8% |
+| Age 51–60 | **54.0%** | **69.7%** | 39.1% | 57.1% |
+| Age > 60 | 26.3% | 40.0% | 15.7% | 28.4% |
+| Female / Male | 24.4% / 16.9% | 30.4% / 21.8% | 19.1% / 12.9% | 26.2% / 16.7% |
+| 1 product | 27.3% | 34.3% | 20.6% | 30.1% |
+| 2 products | **8.0%** | 10.2% | 6.4% | 6.2% |
+| 3 / 4 products | **81.6% / 93.1%** | 85.2% / 95.2% | 78.7% / 91.5% | 85.3% / 98.3% |
 
-| Persona | Mục tiêu | Chiến lược | Ưu đãi gợi ý | Kênh | KPI theo dõi |
-|---|---|---|---|---|---|
-| **Disengaged Single-product Users** | Chặn tình trạng rời bỏ âm thầm ở nhóm churn cao nhất | Kích hoạt lại tự động; khắc phục dịch vụ cho khách từng khiếu nại; khảo sát lý do rời đi | Thưởng kích hoạt nhỏ, miễn phí, onboarding app đơn giản hơn | Email/SMS tự động; chỉ gọi điện với khách CLV cao | Tỷ lệ kích hoạt lại, churn, chi phí / khách giữ được |
-| **Dormant Card-holders** | Kích hoạt lại trước khi khách ngủ đông hẳn | Chiến dịch win-back dựa trên chi tiêu thẻ; xử lý các điểm gây khó chịu | Hoàn tiền có thời hạn cho lần chi tiêu thẻ tiếp theo, hoàn phí | Email + SMS; gọi điện cho khách CLV cao | Tỷ lệ kích hoạt lại, số lần đăng nhập, giao dịch/tháng |
-| **Affluent Savers** | Bảo vệ nguồn tiền gửi (lớn nhất về lãi thuần) | RM riêng; xem lại lãi suất tiết kiệm; sản phẩm đầu tư / quản lý tài sản; theo dõi dòng tiền ra | Thưởng lãi suất loyalty, nâng hạng thẻ premium, buổi tư vấn tài chính miễn phí | RM gọi + tin nhắn bảo mật trong app | Số dư giữ lại, dòng tiền ròng, số SP/khách |
-| **Active Basic Users** | Tăng giá trị từ khách hoạt động nhiều nhưng dùng ít sản phẩm | Engagement số chi phí thấp; công cụ quản lý ngân sách; thẻ tín dụng nhập môn | Thẻ khởi đầu miễn phí, tiết kiệm làm tròn (round-up), miễn phí | Push, thẻ thông báo trong app | Tỷ lệ mở thẻ, giao dịch/tháng, churn |
-| **Engaged Card Starters** | Chuyển khách mới đang active thành khách dùng nhiều sản phẩm | Hành trình onboarding; mục tiêu tiết kiệm; gói sản phẩm thứ hai | Ví tiết kiệm thưởng lãi, giảm giá khi dùng SP thứ hai | Nudge trong app, push | Số SP/khách, tăng trưởng số dư |
-| **Prosperous Professionals** | Thu hút dòng lương và tăng share of wallet | Ưu đãi chuyển lương về; bán chéo đầu tư / bảo hiểm; hạng premium | Thưởng tiền mặt khi chuyển lương, miễn phí ngoại tệ, dùng thử premium | Ưu đãi cá nhân hóa trong app; RM theo dõi khách CLV cao | Dòng lương về, số SP, CLV |
-| **Loyal Debit-only Veterans** | Tăng chi phí chuyển đổi bằng thẻ tín dụng | Bán chéo thẻ tín dụng phê duyệt trước, dựa trên lịch sử dài và điểm tín dụng tốt | Thẻ tín dụng miễn phí năm đầu, hoàn tiền chào mừng | Ưu đãi phê duyệt trước trong app + email | Tỷ lệ mở thẻ, số SP/khách |
-| **Loyal Card-holding Veterans** | Ghi nhận lòng trung thành, duy trì tương tác | Chương trình loyalty theo tenure; chương trình giới thiệu | Tăng hoàn tiền thẻ, quà kỷ niệm, thưởng giới thiệu | Truyền thông loyalty qua app/email | Tỷ lệ active, số lượt giới thiệu, NPS/CSAT |
-
-Hành động theo mức ưu tiên được áp dụng thêm vào chiến lược theo persona (cột `recommended_action`):
-
-- **P1:** RM liên hệ trực tiếp trong 7 ngày, kèm ưu đãi riêng.
-- **P2:** gửi ưu đãi số có mục tiêu; nếu không có phản hồi thì chuyển sang gọi điện.
-- **P3:** đưa vào hành trình loyalty, theo dõi rủi ro hàng tháng.
-- **P4:** chỉ dùng truyền thông tiêu chuẩn.
-
-**Ưu tiên triển khai:**
-
-1. Bắt đầu với **177 khách P1**: tốn khoảng €28k, bảo vệ khoảng €281k giá trị kỳ vọng.
-2. Chạy song song chiến dịch số cho **P2** (1.356 khách đủ điều kiện), tập trung vào hai nhóm inactive.
-3. Mở chương trình theo dõi dòng tiền ra cho **Affluent Savers**.
-4. Đặt nhóm đối chứng (hold-out) ngay trong lần chạy đầu để đo tỷ lệ cứu thực tế, rồi cập nhật lại `config.RETENTION_ACTIONS`.
+- **Behavioural segments and demographic factors compound risk.** In every age group, country and gender, Disengaged customers have higher predicted churn than Engaged customers. The highest is Disengaged customers aged 51–60, at 69.7%.
+- Of the 2,099 high-priority customers, **54.3% are in Germany** and **67.8% are aged 41–60**.
+- **Holding 2 products is the safest level** (8.0%), compared with 27.3% for a single product. The 82–93% predicted churn for customers with 3–4 products reflects a known anomaly of the Kaggle dataset that the model learned. It should not be read as "selling more products increases churn".
+- **Note on transaction trend:** the model predicts **lower** churn for customers with `tx_trend_slope_12m < 0` (declining transactions) than for customers with a rising trend (24.0% vs 28.7% in the Disengaged group). This is counter-intuitive and most likely caused by how the behavioural data was generated. The transaction trend should not be used as an early-warning signal until real data is available.
 
 ---
 
-## 7. Đầu ra
+## 4. High-priority customers
 
-| File | Nội dung |
+### 4.1 Risk × Value matrix
+
+- **Risk:** High when p ≥ 0.35; Medium when 0.15 ≤ p < 0.35; Low when p < 0.15.
+- **Value:** based on `clv_potential`. High when ≥ P75 (€4,817); Low when < P25 (€176); Medium otherwise.
+
+| Risk \ Value | High | Medium | Low |
+|---|---|---|---|
+| **High** | **548 → P1** | 932 → P2 | 374 → P3 |
+| **Medium** | 623 → P2 | 1,006 → P3 | 367 → P4 |
+| **Low** | 1,329 → P3 | 3,062 → P4 | 1,759 → P4 |
+
+**High-priority customers** = P1/P2 with `expected_net_benefit > 0`. **2,099 customers** meet this condition (548 P1 and 1,551 P2; 4 P2 customers are excluded because their cost exceeds the benefit). The group's average predicted churn probability is **52.4%**.
+
+Distribution by segment:
+
+| Persona | P1 | P2 | P3 | P4 |
+|---|---|---|---|---|
+| Disengaged Low-activity Users | 340 | 885 | 1,220 | 2,091 |
+| Engaged Digital Users | 208 | 670 | 1,489 | 3,097 |
+
+### 4.2 Top 10 priority customers
+
+| Rank | Customer ID | Persona | Country | Age | Products | Balance | p churn | Potential CLV | Retention cost | Expected net benefit |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 15757408 | Engaged Digital Users | Spain | 38 | 3 | €250.9k | 0.98 | €9,594 | €240 | €2,571 |
+| 2 | 15599329 | Engaged Digital Users | France | 49 | 4 | €195.2k | 0.99 | €7,725 | €240 | €2,062 |
+| 3 | 15715622 | Engaged Digital Users | France | 57 | 1 | €238.4k | 0.80 | €8,837 | €240 | €1,886 |
+| 4 | 15654562 | Disengaged Low-activity Users | Spain | 45 | 4 | €174.1k | 0.98 | €6,804 | €240 | €1,760 |
+| 5 | 15609824 | Disengaged Low-activity Users | France | 41 | 3 | €176.8k | 0.97 | €6,853 | €240 | €1,759 |
+| 6 | 15623314 | Disengaged Low-activity Users | Germany | 59 | 1 | €190.4k | 0.94 | €7,095 | €240 | €1,755 |
+| 7 | 15704442 | Engaged Digital Users | France | 53 | 4 | €169.4k | 0.99 | €6,599 | €240 | €1,721 |
+| 8 | 15653776 | Disengaged Low-activity Users | Germany | 57 | 4 | €162.1k | 0.99 | €6,219 | €240 | €1,615 |
+| 9 | 15620268 | Engaged Digital Users | Germany | 43 | 1 | €212.7k | 0.78 | €7,859 | €240 | €1,611 |
+| 10 | 15815271 | Disengaged Low-activity Users | Germany | 43 | 3 | €165.0k | 0.96 | €6,272 | €240 | €1,575 |
+
+All of the top 10 have balances above €160k, and most are aged 41–59 or hold 3–4 products. Half of them are *Engaged*: a high activity level does not mean a customer is safe when the other factors (age, number of products) are unfavourable. The ranking is per customer, not per cluster.
+
+The full list is in `customer_intelligence/outputs/merged/high_priority_customers.csv`.
+
+---
+
+## 5. Retention strategy recommendations
+
+### 5.1 By segment
+
+| Persona | Goal | Strategy | Suggested incentive | Channel |
+|---|---|---|---|---|
+| **Disengaged Low-activity Users** | Reactivate customers whose app use and transactions have dropped | Re-engagement journey triggered when logins/transactions fall; resolve outstanding complaints; exit-reason survey | Time-limited cashback on the next card spend, fee waivers, reactivation bonus | Email + SMS + push; phone calls for high-CLV P1 customers |
+| **Engaged Digital Users** | Keep active app users and convert engagement into deposits and products | Savings goals, salary-transfer offers, a second product; life-stage offers for customers aged 41–60 | Savings interest bonus, salary-transfer bonus, premium tier trial for high-balance customers | Personalised in-app offers; RM calls for high-CLV P1 customers |
+
+### 5.2 By action group (combining segment, balance and risk factors)
+
+Because there are only 2 segments, the portfolio should be split into the following action groups:
+
+1. **Disengaged + has balance** (2,902 customers, 56% of the expected value loss, 1,194 high-priority customers). **Top priority.**
+   - Use RMs for P1 customers (340 Disengaged customers).
+   - Run a reactivation journey for P2.
+   - Measure by reactivation rate and balance retained.
+2. **Engaged + has balance** (3,481 customers, 43% of the expected value loss). These customers are still active, so the risk comes from demographics and products:
+   - Review interest rates for high-balance customers.
+   - Retirement, investment and insurance bundles for customers aged 41–60.
+   - The app is the main channel, plus RMs for P1.
+3. **Zero-balance customers** (3,617 customers, under 1% of the expected value loss). **Use only low-cost automated channels.** The goal is to turn them into depositors (round-up savings, salary-transfer offers), not to spend on retention.
+
+Additional strategies for factors outside the segments:
+
+- **Germany:** predicted churn is double that of France and Spain (40% in the Disengaged group), and Germany makes up 54% of the high-priority list. Investigate the specific causes (pricing, competition, service) and set a separate retention budget for this market.
+- **Single-product customers:** predicted churn 27.3%, vs 8.0% with 2 products. Cross-selling a second product (credit card, savings account) is the clearest retention lever.
+- **Customers with 3–4 products:** predicted churn 82–93%. Review their experience (overlapping fees, unsuitable cross-selling). **Do not push further cross-selling** to this group.
+
+### 6.3 Rollout priorities
+
+1. Start with the **548 P1 customers**: about €131k in cost, targeting €1.99M of expected value loss, with an expected value saved of about €598k.
+2. Then run a digital campaign for the **1,551 P2 customers**: about €100k in cost, expected value saved about €589k, ROI 4.9×.
+3. Put P3 into an automated journey; keep P4 on standard communication.
+4. Set up a **control (hold-out) group** in each priority level to measure the actual save rate. This is the assumption with the largest impact on ROI.
+
+---
+
+## 8. Outputs
+
+| File | Contents |
 |---|---|
-| `data/processed/customer_intelligence.csv` | **Dataset Customer Intelligence**: 10.000 dòng × 38 cột, gồm hồ sơ, segment/persona, `churn_probability`, `risk_tier`, `annual_margin`, `clv`, `clv_potential`, `value_tier`, `expected_value_loss`, `priority`, `retention_cost`, `expected_net_benefit`, `is_high_priority`, `priority_rank` và hành động / ưu đãi / kênh khuyến nghị |
-| `customer_intelligence/outputs/kpi_summary.csv` | Bảng KPI danh mục và chiến dịch |
-| `customer_intelligence/outputs/segment_profiles.csv` | Hồ sơ đầy đủ của 8 segment |
-| `customer_intelligence/outputs/segment_recommendations.csv` | Chiến lược theo persona |
-| `customer_intelligence/outputs/high_priority_customers.csv` | 1.533 khách ưu tiên cao, đã xếp hạng |
-| `customer_intelligence/outputs/priority_summary.csv` | Tổng hợp và ROI theo P1–P4 |
+| `data/processed/customer_intelligence_merged.csv` | Customer Intelligence dataset (10,000 rows): profile, behaviour, segment, persona, churn probability, CLV, priority level, cost and recommended action for each customer |
+| `customer_intelligence/outputs/merged/kpi_summary.csv` | Portfolio and campaign KPIs |
+| `customer_intelligence/outputs/merged/segment_profiles.csv` | Profiles of the 2 segments |
+| `customer_intelligence/outputs/merged/segment_recommendations.csv` | Strategy by persona |
+| `customer_intelligence/outputs/merged/high_priority_customers.csv` | 2,099 high-priority customers, ranked |
+| `customer_intelligence/outputs/merged/priority_summary.csv` | Summary and ROI by P1–P4 |
+
+Files in `customer_intelligence/outputs/` are excluded by `.gitignore` (`*.csv`). Re-run the pipeline to create them; only the dataset in `data/processed/` is committed to git.
 
 ---
 
-## 8. Hạn chế và phần chưa hoàn thành
+## 9. Limitations
 
-1. **Chưa có churn probability từ mô hình chính thức.** Nhánh `feature/models` mới có phần clustering, chưa có Logistic Regression / Random Forest / XGBoost hay file dự đoán. Hiện tại báo cáo dùng baseline out-of-fold (AUC 0,771).
-   - Khi có `data/processed/churn_predictions.csv`, chỉ cần chạy lại pipeline. **Các con số trong báo cáo này sẽ thay đổi và cần cập nhật lại.**
-2. **Không có dữ liệu doanh thu hay chi phí thật.** Biên lợi nhuận, chi phí giữ chân và tỷ lệ cứu đều là giả định (mục 2.4). Giá trị tuyệt đối của CLV và ROI chỉ mang tính minh họa; thứ hạng giữa các segment và khách hàng đáng tin hơn.
-3. **Không có dữ liệu chiến dịch hay uplift.** Mô hình hiện ưu tiên theo *xác suất churn × giá trị*, chưa phải theo *khả năng phản hồi với ưu đãi* (uplift modeling). Muốn làm uplift modeling cần dữ liệu thử nghiệm A/B.
-4. **CLV ngoại suy từ rủi ro của một quý.** Công thức giả định xác suất churn của Q1 giữ nguyên trong các năm sau (hazard không đổi), nên CLV điều chỉnh rủi ro của nhóm rủi ro cao có thể bị đánh giá thấp.
-5. **Phân khúc phụ thuộc vào bộ 7 biến của phần Model.** Các biến hành vi như login, recency hay khiếu nại không nằm trong bộ biến clustering. Chúng chỉ được dùng ở bước lập hồ sơ (profiling).
-6. **Số liệu churn không khớp tài liệu.** Dữ liệu hiện tại cho churn 17,4%, trong khi `README_DATA.md` ghi 18,13% và `docs/data_engineering_report.md` ghi 19,74%. Báo cáo này dùng số tính trực tiếp từ dữ liệu; cần báo phần Data Engineering đồng bộ lại tài liệu.
-
----
-
-## 9. So sánh với bản chạy trên dữ liệu Kaggle thật
-
-Pipeline đã được chạy thêm trên dataset Kaggle gốc (`data/raw/Bank Customer Churn Prediction.csv`), dùng cùng code và cùng giả định kinh doanh. Chi tiết ở [report_kaggle.md](report_kaggle.md).
-
-| Chỉ số | Dữ liệu sinh | Kaggle thật |
-|---|---|---|
-| Tỷ lệ churn quan sát | 17,4% | 20,4% |
-| AUC của baseline churn (out-of-fold) | 0,771 | 0,866 |
-| CLV bình quân / tổng CLV | €884 / €8,84 triệu | €2.663 / €26,6 triệu |
-| Giá trị kỳ vọng bị mất | €1,98 triệu | €6,87 triệu |
-| Số khách ưu tiên cao / churn thực tế của nhóm | 1.533 / 40,6% | 2.086 / 54,2% |
-| ROI chiến dịch nhắm nhóm ưu tiên cao | 1,94× | 4,28× |
-| Nhóm rủi ro chính | Khách inactive, ít sản phẩm, số dư thấp | Khách có tiền gửi (≈ €100k) nhưng inactive; khách ở Đức; tuổi 41–60 |
-
-**Kết luận chung của cả hai bản:**
-
-- **Mức độ hoạt động (`active_member`) là yếu tố tách churn rõ nhất trong các phân khúc.**
-- **Giá trị nằm ở nhóm có số dư cao.** Vì vậy cần ưu tiên theo cả rủi ro lẫn giá trị, không chỉ theo rủi ro.
-
-**Khác biệt:**
-
-- Trong dữ liệu sinh, có nhiều sản phẩm đi kèm churn thấp. Trong Kaggle, có 3–4 sản phẩm lại đi kèm churn 83–100% (một đặc điểm bất thường đã biết của dataset này).
-- Kaggle không có dữ liệu giao dịch hay khiếu nại, nên CLV gần như chỉ dựa vào số dư.
+1. **The Model team does not yet export per-customer results.** The pipeline imports and re-runs the Model team's code (takes about 1 minute). If the Model team changes the clustering configuration, re-run `models/clustering/main.py` to update `results.json`, then re-run this pipeline. If they change the classification model or feature set, `models_bridge.predict_churn` needs updating.
+2. **The churn probabilities differ from the model in the Model report in one respect:** the pipeline trains without class weights so that the probabilities are correctly calibrated (section 1.1). The customer ranking is not affected.
+3. **All churn rates are predictions.** The pipeline does not use the `churn` label, so it does not validate accuracy itself. Model accuracy is evaluated by the Model team (`models/results.json`). After the campaign, the actual churn of each priority level should be measured to validate the results.
+4. **The segmentation has only 2 clusters,** with a silhouette of 0.21. The two clusters overlap and mainly reflect `active_member`. The report compensates by splitting by balance and demographic factors, but those groups are not outputs of the clustering model.
+5. **The behavioural data is generated.** Some relationships are unrealistic, for example customers with declining transactions have lower predicted churn (section 4.5).
+6. **The Kaggle churn label (which the model learns) has no time frame.** The report treats the predicted probability as churn within 1 year. Under a different interpretation, the risk-adjusted CLV would change; `clv_potential` and the priority ranking would not.
+7. **The business assumptions** (margin, costs, save rates) have not been calibrated with real data. They should be validated with an A/B test.

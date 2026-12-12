@@ -1,46 +1,46 @@
-"""Load a customer table with a `segment_id` for each supported data source.
+"""Load a customer table with the Model team's segments and churn predictions.
 
-- synthetic: data/processed/customer_master_clean.csv + clusters from
-  data/processed/customer_segments.csv (output of models/clustering/main.py).
-- kaggle: the original Kaggle "Bank Customer Churn" file. No cluster file
-  exists for it, so it is clustered here with exactly the method of
-  models/clustering (StandardScaler on CLUSTER_FEATURES, K-Means k=8,
-  random_state=42, n_init=1).
+Sources (config.SOURCES):
+- merged:    data/final_data/customer_master_merged.csv - Kaggle customers +
+             synthetic behaviour, the file models/ trains on.
+- synthetic: data/processed/customer_master_clean.csv - fully synthetic
+             customers from Data Engineering.
+
+`segment_id` / `segment_label` and `churn_probability` come from the Model
+team's code (see models_bridge.py). The `churn` label is only passed to the
+model for training and is dropped before the table is returned, so no later
+step can use it.
 """
-import numpy as np
 import pandas as pd
-from sklearn.cluster import KMeans
-from sklearn.preprocessing import StandardScaler
 
-from src.customer_intelligence import config
-from src.utils import load_data
+from src.customer_intelligence import config, models_bridge
 
 
-def load_synthetic() -> pd.DataFrame:
-    master = load_data(config.MASTER_FILE)
-    seg = load_data(config.SEGMENTS_FILE)[["customer_id", config.SEGMENT_COLUMN]]
-    out = master.merge(seg, on="customer_id", how="left", validate="one_to_one")
-    if out[config.SEGMENT_COLUMN].isna().any():
-        raise ValueError("Some customers have no segment label")
-    return out.rename(columns={config.SEGMENT_COLUMN: "segment_id"})
+def _add_model_features(df: pd.DataFrame) -> pd.DataFrame:
+    """customer_master_clean.csv lacks two features the Model team uses. Build
+    them as in customer_master_merged.csv: 12-month totals / active months."""
+    out = df.copy()
+    months = out["active_months_2025"].clip(lower=1)
+    if "avg_monthly_amount_2025" not in out:
+        out["avg_monthly_amount_2025"] = out["tx_amount_12m"] / months
+    if "avg_monthly_complaints" not in out:
+        out["avg_monthly_complaints"] = out["complaints_12m"] / months
+    return out
 
 
-def kmeans_segments(df: pd.DataFrame) -> np.ndarray:
-    X = StandardScaler().fit_transform(df[config.CLUSTER_FEATURES]).astype(np.float32)
-    model = KMeans(n_clusters=config.N_CLUSTERS, random_state=config.RANDOM_STATE,
-                   n_init=1, max_iter=300)
-    return model.fit(X).labels_
+def load_customers(source: str = config.DEFAULT_SOURCE) -> pd.DataFrame:
+    path = config.SOURCES[source]["input"]
+    if not path.is_file():
+        raise FileNotFoundError(f"Input file not found: {path}")
+    df = pd.read_csv(path)
+    if df["customer_id"].duplicated().any():
+        raise ValueError(f"{path.name} has duplicate customer ids")
+    df = _add_model_features(df)
 
+    labels, cluster_names, _ = models_bridge.cluster(df)
+    df["segment_id"] = labels
+    df["segment_label"] = df["segment_id"].map(cluster_names)
+    df["churn_probability"] = models_bridge.predict_churn(df)
 
-def load_kaggle() -> pd.DataFrame:
-    if not config.KAGGLE_RAW_FILE.is_file():
-        raise FileNotFoundError(f"Kaggle file not found: {config.KAGGLE_RAW_FILE}")
-    df = pd.read_csv(config.KAGGLE_RAW_FILE)
-    if df["customer_id"].duplicated().any() or df.isna().any().any():
-        raise ValueError("Kaggle file has duplicate ids or missing values")
     df["customer_id"] = df["customer_id"].astype(str)
-    df["segment_id"] = kmeans_segments(df)
-    return df
-
-
-LOADERS = {"synthetic": load_synthetic, "kaggle": load_kaggle}
+    return df.drop(columns="churn")
