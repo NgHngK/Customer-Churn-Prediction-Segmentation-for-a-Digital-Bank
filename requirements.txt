@@ -1,8 +1,0 @@
-numpy
-pandas
-scikit-learn>=1.2
-matplotlib
-threadpoolctl
-xgboost
-jupyter
-# Optional: install a FAISS build exposing faiss.contrib.e_means to run E-Means
