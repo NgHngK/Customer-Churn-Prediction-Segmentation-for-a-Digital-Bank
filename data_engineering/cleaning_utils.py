@@ -1,41 +1,24 @@
 """
-Module 3 — Data Cleaning & Analytical Base Table Pipeline (v4 — Full Financial & Causal)
-Digital Bank Customer Churn Prediction & Segmentation Project
+Data cleaning utilities for customer churn prediction and segmentation.
 
-Legacy standalone workflow (not used by this package) originally reads three raw synthetic tables:
-  - data/kaggle/customers_raw.csv
-  - data/kaggle/monthly_behavior_raw.csv
-  - data/kaggle/customer_complaints_raw.csv
+Contains functions for cleaning customer information, monthly
+banking behavior and customer complaints.
 
-Key Rules (v4):
-  1. Deduplication, categorical standardization, age/balance/spend/login cleaning.
-  2. Strict separation of `resolution_days` (resolved only) vs. `pending_days` (open only)
-     in `customer_complaints_clean.csv`, with snapshot cutoff `<= 2025-12-31`.
-  3. Verifies exact recursive monthly balance accounting (`prev_bal + inflow - outflow == ending_balance`)
-     and exact sync between `customer_profile_clean.balance` and `2025-12` `ending_balance`.
-  4. Verifies `last_tx_date` matches latest month with `successful_tx_count > 0` (0 mismatches).
-  5. Builds `final_merged.csv` with `balance_trend_slope_12m`, `net_cashflow_12m`,
-     `avg_pending_days`, unbiased full-month OLS slopes, and honest N/A CSAT + flags.
+These functions are used by clean_and_merge.py to process data
+from data/kaggle/ and data/synthetic_raw/.
 
-Exports:
-  - data/processed/customer_profile_clean.csv
-  - data/processed/monthly_behavior_clean.csv
-  - data/processed/customer_complaints_clean.csv
-  - data/processed/final_merged.csv
+Cleaned tables are saved in data/cleaned/.
+The merged customer dataset is saved in data/final/final_merged.csv.
 """
 
 from __future__ import annotations
 
-import json
-import os
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-RAW_DIR = PROJECT_ROOT / "data" / "raw"
-PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
 
 SNAPSHOT_DATE = pd.Timestamp("2025-12-31")
 
@@ -371,65 +354,6 @@ def build_customer_master(
         master["tx_count_12m"] > 0, (master["failed_tx_12m"] / master["tx_count_12m"]).round(4), 0.0
     )
     return master
-
-
-def legacy_standalone_main() -> None:
-    PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
-
-    print("[1/4] Loading raw synthetic tables from data/kaggle/ ...")
-    cust_raw = pd.read_csv(RAW_DIR / "customers_raw.csv")
-    mon_raw = pd.read_csv(RAW_DIR / "monthly_behavior_raw.csv")
-    comp_raw = pd.read_csv(RAW_DIR / "customer_complaints_raw.csv")
-
-    print("[2/4] Cleaning tables & verifying v4 financial/causal invariants ...")
-    cust_clean, c_stats = clean_customers(cust_raw)
-    mon_clean, m_stats = clean_monthly_behavior(mon_raw)
-    comp_clean, t_stats = clean_complaints(comp_raw)
-
-    # 1) Exact sync: customer_profile_clean.balance == 2025-12 ending_balance
-    dec_bal = mon_clean[mon_clean["year_month"] == "2025-12"].set_index("customer_id")["ending_balance"]
-    assert np.allclose(cust_clean.set_index("customer_id")["balance"], dec_bal.reindex(cust_clean["customer_id"])), "Balance mismatch!"
-
-    # 2) Exact recursive balance accounting & tx_total_amount <= monthly_outflow
-    assert (mon_clean["tx_total_amount"] <= mon_clean["monthly_outflow"] + 1e-6).all(), "tx_total_amount exceeds monthly_outflow!"
-    mon_s = mon_clean.sort_values(["customer_id", "year_month"])
-    prev_bal = mon_s.groupby("customer_id")["ending_balance"].shift(1)
-    same_cust = prev_bal.notna()
-    calc_end = prev_bal[same_cust] + mon_s.loc[same_cust, "monthly_inflow"] - mon_s.loc[same_cust, "monthly_outflow"]
-    assert np.allclose(calc_end, mon_s.loc[same_cust, "ending_balance"], atol=0.02), "Recursive balance equation failed!"
-
-    # 3) Strict successful-only last_tx_date consistency (0 mismatches)
-    succ = mon_clean["tx_count"] - mon_clean["failed_tx_count"]
-    last_succ_ym = mon_clean[succ > 0].groupby("customer_id")["year_month"].max()
-    cust_last_ym = cust_clean.set_index("customer_id")["last_tx_date"].str[:7]
-    assert (last_succ_ym == cust_last_ym.loc[last_succ_ym.index]).all(), "last_tx_date mismatch with successful tx!"
-
-    # 4) Strict separation of resolution_days vs pending_days + snapshot cutoff
-    assert comp_clean.loc[comp_clean["is_resolved"] == 0, "resolution_days"].isna().all()
-    assert comp_clean.loc[comp_clean["is_resolved"] == 1, "pending_days"].isna().all()
-    assert comp_clean.loc[comp_clean["is_resolved"] == 0, "pending_days"].notna().all()
-    res_only = comp_clean[comp_clean["is_resolved"] == 1]
-    res_end = pd.to_datetime(res_only["complaint_date"]) + pd.to_timedelta(res_only["resolution_days"], unit="D")
-    assert (res_end <= SNAPSHOT_DATE).all(), "Post-snapshot resolution leakage!"
-    print("      All v4 accounting, balance sync, successful last_tx_date, and pending_days checks: PASS.")
-
-    print("[3/4] Building 10,000-row final_merged.csv ...")
-    master_clean = build_customer_master(cust_clean, mon_clean, comp_clean)
-
-    print("[4/4] Saving processed CSVs ...")
-    for name, df in [
-        ("customer_profile_clean.csv", cust_clean),
-        ("monthly_behavior_clean.csv", mon_clean),
-        ("customer_complaints_clean.csv", comp_clean),
-        ("final_merged.csv", master_clean),
-    ]:
-        out_path = PROCESSED_DIR / name
-        df.to_csv(out_path, index=False)
-        size_mb = os.path.getsize(out_path) / (1024 * 1024)
-        print(f"  - {name:30s} | {len(df):>7,} rows x {df.shape[1]:>2} cols | {size_mb:.2f} MB")
-
-    print("\n=== Cleaning Audit Summary (JSON) ===")
-    print(json.dumps({"customers": c_stats, "monthly_behavior": m_stats, "complaints": t_stats}, indent=2))
 
 
 if __name__ == "__main__":
