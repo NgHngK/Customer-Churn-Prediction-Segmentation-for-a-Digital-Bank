@@ -1,42 +1,10 @@
-import pandas as pd
+def profile_clusters(df, labels, columns):
+    data = df.assign(cluster=labels)
+    columns = list(dict.fromkeys(columns + ['age', 'balance', 'active_member', 'estimated_salary', 'recency_days', 'avg_monthly_tx_2025', 'avg_monthly_logins_2025', 'avg_monthly_complaints']))
 
-from preprocessing import features
+    profiles = data.groupby('cluster')[columns].mean()
+    profiles.insert(0, 'customers', data.groupby('cluster').size())
 
-
-def profile_clusters(df, labels):
-    df['cluster'] = labels
-    profile_columns = features + ['balance', 'age', 'products_number', 'active_member', 'estimated_salary']
-
-    profiles = df.groupby('cluster')[profile_columns].mean()
-    profiles.insert(0, 'customers', df.groupby('cluster').size())
-
-    profiles['share'] = profiles['customers']/len(df)
-    profiles['churn_rate'] = df.groupby('cluster')['churn'].mean()
-
-    # Đặt persona theo khác biệt nổi bật so với toàn bộ khách hàng
-    names = {
-        'recency_days':('Recent', 'Less recent'),
-        'avg_monthly_tx_2025':('Low transaction', 'Frequent transaction'),
-        'avg_monthly_amount_2025':('Low spend', 'High spend'),
-        'avg_monthly_logins_2025':('Low app engagement', 'High app engagement'),
-        'mobile_tx_share':('Branch / ATM oriented', 'Mobile oriented'),
-        'tx_trend_slope_12m':('Declining activity', 'Growing activity'),
-        'avg_monthly_complaints':('Few complaints', 'Frequent complaints'),
-    }
-
-    z = (profiles[features]-df[features].mean())/df[features].std().replace(0, 1)
-
-    personas = {}
-    for cluster, row in z.iterrows():
-        top = row.abs().sort_values(ascending=False).index[:2]
-        parts = []
-
-        for feature in top:
-            parts.append(names[feature][int(row[feature]>0)])
-
-        personas[cluster] = ' / '.join(parts)
-
-    profiles['persona'] = pd.Series(personas)
-    df['persona'] = df['cluster'].map(personas)
-
+    profiles['share'] = profiles['customers'] / len(data)
+    profiles['churn_rate'] = data.groupby('cluster')['churn'].mean()
     return profiles
