@@ -1,0 +1,571 @@
+{
+  "generated_at": "2026-12-15T15:03:31+00:00",
+  "model_version": "xgboost-filtered-38_kmeans-k2",
+  "reference": "training customers (8,000)",
+  "baseline_metrics": {
+    "roc_auc": 0.8882842781147865,
+    "pr_auc": 0.7644862254364139,
+    "precision": 0.5875912408759124,
+    "recall": 0.7911547911547911,
+    "f1": 0.6743455497382199
+  },
+  "thresholds": {
+    "drift_method": "psi",
+    "feature_psi_threshold": 0.2,
+    "min_filled_share_for_psi": 0.2,
+    "psi_min_rows": 500,
+    "small_sample_p_value": 0.05,
+    "drift_share_warning": 0.1,
+    "drift_share_retrain": 0.3,
+    "key_features_count": 10,
+    "score_psi_warning": 0.1,
+    "score_psi_retrain": 0.25,
+    "roc_auc_drop_warning": 0.03,
+    "roc_auc_drop_retrain": 0.05,
+    "pr_auc_drop_retrain": 0.08,
+    "recall_min": 0.7,
+    "missing_rate_increase_warning": 0.1,
+    "live_min_requests": 30,
+    "live_window": 500
+  },
+  "batches": [
+    {
+      "rows": 1000,
+      "drift_share": 0.0,
+      "drift_method": "psi",
+      "drift_rule": "PSI >= 0.2",
+      "drifted_features": [],
+      "key_features_drifted": [],
+      "features_checked_for_drift": 38,
+      "sparse_features": [
+        "avg_pending_days"
+      ],
+      "score_psi": 0.0156,
+      "score_drift_p_value": null,
+      "mean_churn_score": 0.339,
+      "predicted_churn_rate": 0.268,
+      "reference_predicted_churn_rate": 0.2774,
+      "missing_rate_alerts": {},
+      "feature_psi": {
+        "avg_csat_score": 0.0535,
+        "avg_monthly_complaints": 0.0387,
+        "avg_resolution_days": 0.0386,
+        "active_months_2025": 0.0302,
+        "tx_cv_12m": 0.028,
+        "login_trend_slope_12m": 0.0276,
+        "age": 0.0273,
+        "net_cashflow_12m": 0.0232,
+        "branch_tx_12m": 0.0218,
+        "avg_monthly_amount_2025": 0.0214,
+        "tx_q4_vs_q3_ratio": 0.0201,
+        "atm_tx_12m": 0.0183,
+        "tx_trend_slope_12m": 0.0181,
+        "tenure": 0.018,
+        "mobile_tx_share": 0.018,
+        "failed_tx_12m": 0.0174,
+        "avg_payment": 0.0172,
+        "avg_monthly_tx_2025": 0.0171,
+        "balance": 0.0157,
+        "recency_days": 0.0148,
+        "unresolved_complaints_12m": 0.0139,
+        "credit_score": 0.0131,
+        "mobile_tx_12m": 0.0129,
+        "estimated_salary": 0.0127,
+        "failed_tx_rate": 0.0117,
+        "avg_monthly_logins_2025": 0.0107,
+        "age_group": 0.0089,
+        "balance_to_income": 0.007,
+        "inactive_50_plus": 0.0041,
+        "is_dormant": 0.0036,
+        "products_number": 0.0035,
+        "country": 0.0017,
+        "gender": 0.001,
+        "has_sufficient_trend_history": 0.0005,
+        "preferred_channel": 0.0003,
+        "product_group": 0.0003,
+        "active_member": 0.0001,
+        "credit_card": 0.0001
+      },
+      "actual_churn_rate": 0.191,
+      "performance": {
+        "roc_auc": 0.91,
+        "pr_auc": 0.7971,
+        "precision": 0.5746,
+        "recall": 0.8063,
+        "f1": 0.671
+      },
+      "status": "OK",
+      "reasons": [],
+      "batch": "2026-01",
+      "scenario": "Baseline",
+      "description": "Test customers with no change. Expected result: no alert.",
+      "report": "drift_report_2026-01.html"
+    },
+    {
+      "rows": 1000,
+      "drift_share": 0.0,
+      "drift_method": "psi",
+      "drift_rule": "PSI >= 0.2",
+      "drifted_features": [],
+      "key_features_drifted": [],
+      "features_checked_for_drift": 38,
+      "sparse_features": [
+        "avg_pending_days"
+      ],
+      "score_psi": 0.019,
+      "score_drift_p_value": null,
+      "mean_churn_score": 0.3428,
+      "predicted_churn_rate": 0.263,
+      "reference_predicted_churn_rate": 0.2774,
+      "missing_rate_alerts": {},
+      "feature_psi": {
+        "avg_csat_score": 0.1063,
+        "estimated_salary": 0.0593,
+        "avg_payment": 0.0496,
+        "avg_resolution_days": 0.0438,
+        "balance_to_income": 0.0364,
+        "avg_monthly_logins_2025": 0.0295,
+        "balance": 0.029,
+        "avg_monthly_amount_2025": 0.0276,
+        "credit_score": 0.0275,
+        "branch_tx_12m": 0.0266,
+        "active_months_2025": 0.0259,
+        "avg_monthly_tx_2025": 0.0257,
+        "atm_tx_12m": 0.0236,
+        "avg_monthly_complaints": 0.0225,
+        "mobile_tx_12m": 0.0223,
+        "mobile_tx_share": 0.0219,
+        "recency_days": 0.0217,
+        "tx_trend_slope_12m": 0.0189,
+        "tx_cv_12m": 0.0186,
+        "failed_tx_12m": 0.0184,
+        "net_cashflow_12m": 0.0178,
+        "login_trend_slope_12m": 0.0167,
+        "age": 0.0163,
+        "tx_q4_vs_q3_ratio": 0.0155,
+        "failed_tx_rate": 0.0122,
+        "tenure": 0.0119,
+        "products_number": 0.0106,
+        "age_group": 0.0055,
+        "unresolved_complaints_12m": 0.0048,
+        "inactive_50_plus": 0.0034,
+        "gender": 0.0022,
+        "country": 0.0017,
+        "is_dormant": 0.0013,
+        "active_member": 0.0008,
+        "preferred_channel": 0.0005,
+        "product_group": 0.0004,
+        "credit_card": 0.0002,
+        "has_sufficient_trend_history": 0.0
+      },
+      "actual_churn_rate": 0.176,
+      "performance": {
+        "roc_auc": 0.8891,
+        "pr_auc": 0.7359,
+        "precision": 0.5247,
+        "recall": 0.7841,
+        "f1": 0.6287
+      },
+      "status": "OK",
+      "reasons": [],
+      "batch": "2026-02",
+      "scenario": "Seasonal dip",
+      "description": "Transactions and logins fall about 5% after the holidays. Expected result: no alert.",
+      "report": "drift_report_2026-02.html"
+    },
+    {
+      "rows": 1000,
+      "drift_share": 0.1316,
+      "drift_method": "psi",
+      "drift_rule": "PSI >= 0.2",
+      "drifted_features": [
+        {
+          "feature": "login_trend_slope_12m",
+          "psi": 0.8529
+        },
+        {
+          "feature": "recency_days",
+          "psi": 0.3981
+        },
+        {
+          "feature": "avg_payment",
+          "psi": 0.271
+        },
+        {
+          "feature": "is_dormant",
+          "psi": 0.244
+        },
+        {
+          "feature": "avg_monthly_logins_2025",
+          "psi": 0.2129
+        }
+      ],
+      "key_features_drifted": [],
+      "features_checked_for_drift": 38,
+      "sparse_features": [
+        "avg_pending_days"
+      ],
+      "score_psi": 0.0278,
+      "score_drift_p_value": null,
+      "mean_churn_score": 0.3779,
+      "predicted_churn_rate": 0.309,
+      "reference_predicted_churn_rate": 0.2774,
+      "missing_rate_alerts": {},
+      "feature_psi": {
+        "login_trend_slope_12m": 0.8529,
+        "recency_days": 0.3981,
+        "avg_payment": 0.271,
+        "is_dormant": 0.244,
+        "avg_monthly_logins_2025": 0.2129,
+        "mobile_tx_share": 0.1599,
+        "avg_monthly_tx_2025": 0.1435,
+        "mobile_tx_12m": 0.1412,
+        "avg_csat_score": 0.0821,
+        "failed_tx_rate": 0.0761,
+        "avg_resolution_days": 0.0442,
+        "avg_monthly_amount_2025": 0.0379,
+        "active_months_2025": 0.0346,
+        "failed_tx_12m": 0.0339,
+        "tx_trend_slope_12m": 0.0303,
+        "tx_cv_12m": 0.0297,
+        "avg_monthly_complaints": 0.0289,
+        "balance_to_income": 0.0273,
+        "age": 0.0257,
+        "net_cashflow_12m": 0.0255,
+        "estimated_salary": 0.025,
+        "atm_tx_12m": 0.0235,
+        "branch_tx_12m": 0.0201,
+        "tx_q4_vs_q3_ratio": 0.0184,
+        "balance": 0.0177,
+        "credit_score": 0.0165,
+        "tenure": 0.0151,
+        "products_number": 0.0147,
+        "product_group": 0.0066,
+        "credit_card": 0.0029,
+        "inactive_50_plus": 0.0019,
+        "preferred_channel": 0.0017,
+        "unresolved_complaints_12m": 0.0016,
+        "active_member": 0.0013,
+        "age_group": 0.0012,
+        "has_sufficient_trend_history": 0.0004,
+        "gender": 0.0004,
+        "country": 0.0001
+      },
+      "actual_churn_rate": 0.211,
+      "performance": {
+        "roc_auc": 0.9042,
+        "pr_auc": 0.7883,
+        "precision": 0.5761,
+        "recall": 0.8436,
+        "f1": 0.6846
+      },
+      "status": "WARNING",
+      "reasons": [
+        {
+          "level": "WARNING",
+          "reason": "13% of model features drifted, warning level 10%"
+        }
+      ],
+      "batch": "2026-03",
+      "scenario": "Competitor app launch",
+      "description": "A competitor launches a new app: logins fall 25%, mobile transactions 20%, and 15% of customers stop transacting for 2-4 months.",
+      "report": "drift_report_2026-03.html"
+    },
+    {
+      "rows": 1000,
+      "drift_share": 0.1053,
+      "drift_method": "psi",
+      "drift_rule": "PSI >= 0.2",
+      "drifted_features": [
+        {
+          "feature": "failed_tx_rate",
+          "psi": 3.1854
+        },
+        {
+          "feature": "failed_tx_12m",
+          "psi": 2.7423
+        },
+        {
+          "feature": "avg_csat_score",
+          "psi": 0.6068
+        },
+        {
+          "feature": "avg_resolution_days",
+          "psi": 0.2533
+        }
+      ],
+      "key_features_drifted": [
+        "avg_csat_score",
+        "avg_resolution_days"
+      ],
+      "features_checked_for_drift": 38,
+      "sparse_features": [
+        "avg_pending_days"
+      ],
+      "score_psi": 0.1258,
+      "score_drift_p_value": null,
+      "mean_churn_score": 0.4235,
+      "predicted_churn_rate": 0.371,
+      "reference_predicted_churn_rate": 0.2774,
+      "missing_rate_alerts": {},
+      "feature_psi": {
+        "failed_tx_rate": 3.1854,
+        "failed_tx_12m": 2.7423,
+        "avg_csat_score": 0.6068,
+        "avg_resolution_days": 0.2533,
+        "unresolved_complaints_12m": 0.1404,
+        "avg_payment": 0.1375,
+        "avg_monthly_complaints": 0.0792,
+        "estimated_salary": 0.0652,
+        "balance_to_income": 0.0337,
+        "tenure": 0.027,
+        "tx_q4_vs_q3_ratio": 0.0255,
+        "net_cashflow_12m": 0.0228,
+        "age": 0.0227,
+        "recency_days": 0.0217,
+        "avg_monthly_amount_2025": 0.0188,
+        "balance": 0.0188,
+        "login_trend_slope_12m": 0.0172,
+        "tx_cv_12m": 0.0166,
+        "atm_tx_12m": 0.0162,
+        "branch_tx_12m": 0.0135,
+        "tx_trend_slope_12m": 0.0121,
+        "credit_score": 0.0116,
+        "mobile_tx_12m": 0.0108,
+        "active_months_2025": 0.0104,
+        "mobile_tx_share": 0.0098,
+        "avg_monthly_tx_2025": 0.0091,
+        "avg_monthly_logins_2025": 0.005,
+        "products_number": 0.0043,
+        "gender": 0.004,
+        "age_group": 0.0027,
+        "product_group": 0.0013,
+        "country": 0.0008,
+        "credit_card": 0.0006,
+        "preferred_channel": 0.0001,
+        "active_member": 0.0001,
+        "inactive_50_plus": 0.0001,
+        "is_dormant": 0.0,
+        "has_sufficient_trend_history": 0.0
+      },
+      "actual_churn_rate": 0.217,
+      "performance": {
+        "roc_auc": 0.8489,
+        "pr_auc": 0.6982,
+        "precision": 0.4663,
+        "recall": 0.7972,
+        "f1": 0.5884
+      },
+      "status": "WARNING",
+      "reasons": [
+        {
+          "level": "WARNING",
+          "reason": "11% of model features drifted, warning level 10%"
+        },
+        {
+          "level": "WARNING",
+          "reason": "Drift in key model features: avg_csat_score, avg_resolution_days"
+        },
+        {
+          "level": "WARNING",
+          "reason": "Churn score distribution shifted (PSI 0.13 >= 0.1)"
+        },
+        {
+          "level": "WARNING",
+          "reason": "ROC-AUC fell 0.039 below the baseline 0.888"
+        }
+      ],
+      "batch": "2026-04",
+      "scenario": "App outage and complaint spike",
+      "description": "A payment outage triples failed transactions. A quarter of customers file a new complaint and many complaints stay open longer with lower satisfaction.",
+      "report": "drift_report_2026-04.html"
+    },
+    {
+      "rows": 1000,
+      "drift_share": 0.0,
+      "drift_method": "psi",
+      "drift_rule": "PSI >= 0.2",
+      "drifted_features": [],
+      "key_features_drifted": [],
+      "features_checked_for_drift": 38,
+      "sparse_features": [
+        "avg_pending_days"
+      ],
+      "score_psi": 0.0142,
+      "score_drift_p_value": null,
+      "mean_churn_score": 0.3454,
+      "predicted_churn_rate": 0.267,
+      "reference_predicted_churn_rate": 0.2774,
+      "missing_rate_alerts": {},
+      "feature_psi": {
+        "avg_csat_score": 0.0609,
+        "branch_tx_12m": 0.0438,
+        "tx_q4_vs_q3_ratio": 0.034,
+        "avg_payment": 0.0324,
+        "balance_to_income": 0.0315,
+        "avg_monthly_complaints": 0.0261,
+        "atm_tx_12m": 0.0253,
+        "age": 0.0252,
+        "tx_trend_slope_12m": 0.0249,
+        "avg_resolution_days": 0.0243,
+        "tx_cv_12m": 0.0218,
+        "avg_monthly_amount_2025": 0.0203,
+        "estimated_salary": 0.0199,
+        "tenure": 0.0195,
+        "failed_tx_rate": 0.0182,
+        "net_cashflow_12m": 0.0175,
+        "failed_tx_12m": 0.0174,
+        "avg_monthly_tx_2025": 0.0158,
+        "mobile_tx_share": 0.0145,
+        "recency_days": 0.0142,
+        "login_trend_slope_12m": 0.0128,
+        "balance": 0.0128,
+        "active_months_2025": 0.0106,
+        "avg_monthly_logins_2025": 0.0102,
+        "credit_score": 0.0083,
+        "unresolved_complaints_12m": 0.0079,
+        "mobile_tx_12m": 0.0074,
+        "age_group": 0.0052,
+        "products_number": 0.0046,
+        "country": 0.0029,
+        "gender": 0.0017,
+        "product_group": 0.0008,
+        "is_dormant": 0.0006,
+        "credit_card": 0.0005,
+        "active_member": 0.0001,
+        "inactive_50_plus": 0.0001,
+        "preferred_channel": 0.0,
+        "has_sufficient_trend_history": 0.0
+      },
+      "actual_churn_rate": 0.287,
+      "performance": {
+        "roc_auc": 0.7976,
+        "pr_auc": 0.6861,
+        "precision": 0.6404,
+        "recall": 0.5958,
+        "f1": 0.6173
+      },
+      "status": "RETRAIN",
+      "reasons": [
+        {
+          "level": "RETRAIN",
+          "reason": "ROC-AUC fell 0.091 below the baseline 0.888"
+        },
+        {
+          "level": "RETRAIN",
+          "reason": "Recall 0.596 is below the minimum 0.7"
+        }
+      ],
+      "batch": "2026-05",
+      "scenario": "Deposit rate war",
+      "description": "A competitor offers high deposit rates. Customers with large balances leave even when their behavior looks normal. Features barely change, but the churn pattern does (concept drift).",
+      "report": "drift_report_2026-05.html"
+    },
+    {
+      "rows": 1000,
+      "drift_share": 0.1053,
+      "drift_method": "psi",
+      "drift_rule": "PSI >= 0.2",
+      "drifted_features": [
+        {
+          "feature": "login_trend_slope_12m",
+          "psi": 0.7514
+        },
+        {
+          "feature": "recency_days",
+          "psi": 0.4266
+        },
+        {
+          "feature": "avg_payment",
+          "psi": 0.2764
+        },
+        {
+          "feature": "is_dormant",
+          "psi": 0.2197
+        }
+      ],
+      "key_features_drifted": [],
+      "features_checked_for_drift": 38,
+      "sparse_features": [
+        "avg_pending_days"
+      ],
+      "score_psi": 0.0256,
+      "score_drift_p_value": null,
+      "mean_churn_score": 0.3615,
+      "predicted_churn_rate": 0.289,
+      "reference_predicted_churn_rate": 0.2774,
+      "missing_rate_alerts": {},
+      "feature_psi": {
+        "login_trend_slope_12m": 0.7514,
+        "recency_days": 0.4266,
+        "avg_payment": 0.2764,
+        "is_dormant": 0.2197,
+        "avg_monthly_logins_2025": 0.173,
+        "mobile_tx_share": 0.1516,
+        "mobile_tx_12m": 0.1262,
+        "avg_monthly_tx_2025": 0.1031,
+        "avg_csat_score": 0.0902,
+        "balance_to_income": 0.0569,
+        "avg_resolution_days": 0.0552,
+        "failed_tx_rate": 0.0519,
+        "atm_tx_12m": 0.0378,
+        "tx_trend_slope_12m": 0.0303,
+        "branch_tx_12m": 0.0296,
+        "avg_monthly_complaints": 0.0272,
+        "failed_tx_12m": 0.0268,
+        "avg_monthly_amount_2025": 0.0238,
+        "tx_cv_12m": 0.0232,
+        "active_months_2025": 0.0206,
+        "tenure": 0.0197,
+        "net_cashflow_12m": 0.0179,
+        "credit_score": 0.0172,
+        "balance": 0.017,
+        "tx_q4_vs_q3_ratio": 0.0169,
+        "estimated_salary": 0.0167,
+        "age": 0.0139,
+        "products_number": 0.0043,
+        "preferred_channel": 0.0032,
+        "product_group": 0.0028,
+        "inactive_50_plus": 0.0019,
+        "country": 0.0017,
+        "active_member": 0.0012,
+        "age_group": 0.0007,
+        "credit_card": 0.0007,
+        "has_sufficient_trend_history": 0.0005,
+        "unresolved_complaints_12m": 0.0004,
+        "gender": 0.0001
+      },
+      "actual_churn_rate": 0.272,
+      "performance": {
+        "roc_auc": 0.8028,
+        "pr_auc": 0.646,
+        "precision": 0.5467,
+        "recall": 0.5809,
+        "f1": 0.5633
+      },
+      "status": "RETRAIN",
+      "reasons": [
+        {
+          "level": "WARNING",
+          "reason": "11% of model features drifted, warning level 10%"
+        },
+        {
+          "level": "RETRAIN",
+          "reason": "ROC-AUC fell 0.085 below the baseline 0.888"
+        },
+        {
+          "level": "RETRAIN",
+          "reason": "PR-AUC fell to 0.646 (baseline 0.764)"
+        },
+        {
+          "level": "RETRAIN",
+          "reason": "Recall 0.581 is below the minimum 0.7"
+        }
+      ],
+      "batch": "2026-06",
+      "scenario": "Competitor launch and rate war",
+      "description": "Both changes at once. Expected result: retraining is required.",
+      "report": "drift_report_2026-06.html"
+    }
+  ]
+}
