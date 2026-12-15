@@ -1,79 +1,108 @@
 # Model Development
 
-**Owner:** Hưng
+**Owner:** Hung
 
-## 1. Overview
+## Overview
 
-This part of the project focuses on customer segmentation and churn prediction. We use the original Kaggle dataset together with synthetic behavioral data, including transaction history, app usage and customer complaints.
+This part of the project focuses on customer segmentation and churn prediction using the original Kaggle dataset and synthetic customer behavior data.
 
-## 2. Clustering
+The final dataset contains 10,000 customers and 61 columns. We analyze the features before training to understand missing values, differences in feature ranges, skewed distributions and correlations.
 
-We implement K-Means and E-Means to group customers based on their banking behavior. The selected features describe transaction frequency, transaction amount, recency, app login frequency, mobile usage, transaction trends and complaints.
+Customer segmentation and churn prediction have different goals, so we use separate feature selection and preprocessing methods for each task.
 
-One of the main problems is that the elbow method does not give a clear optimal number of clusters. Some features also have skewed distributions, extreme values and high correlations.
+## Feature analysis
 
-To handle these problems, we:
+We study the distribution and relationships between features using descriptive statistics and Spearman correlation.
 
-- Apply log transformation to skewed features.
-- Clip extreme values at the 1st and 99th percentiles without removing customers.
-- Compare StandardScaler and RobustScaler.
-- Reduce the weights of highly correlated features.
-- Test different values of k from 2 to 12.
+Some features contain similar information, while others have missing values or highly skewed distributions. These problems can affect model performance, especially when the models depend on distances between customers.
 
-We use Silhouette Score, Davies-Bouldin Index, MSE, cluster stability and cluster size to evaluate the results. We also check whether removing the complaint feature changes the customer groups.
+We compare full, filtered and selected feature sets to measure the effect of feature selection.
 
-The selected method is K-Means with log transformation, percentile clipping and StandardScaler.
+More details are available in the [feature analysis folder](feature_analysis/README.md).
 
-### Results
+## Customer segmentation
 
-- Number of clusters: 2
-- Silhouette Score: 0.2106
-- Davies-Bouldin Index: 1.7575
-- Cluster stability (ARI): 0.9941
+We implement K-Means and E-Means to group customers based on their banking behavior and account characteristics.
 
-The two customer groups are:
+We compare different feature sets, preprocessing methods and PCA configurations. The number of clusters ranges from 2 to 12.
 
-- High engagement: 5,464 customers, with a churn rate of 15.61%.
-- Low engagement: 4,536 customers, with a churn rate of 26.10%.
+A total of 242 clustering configurations are evaluated using Silhouette Score, Reference Silhouette, Davies-Bouldin Index, Calinski-Harabasz Index, Mean Squared Error, stability and cluster size.
 
-The low Silhouette Score shows that the two groups still overlap. However, the high stability score shows that the grouping is consistent across different samples.
+The elbow method alone does not provide enough information to choose the number of clusters. We therefore consider several metrics and the size of the resulting customer groups.
 
-E-Means is implemented but has not been tested because the required FAISS module was unavailable during the experiments.
+The selected configuration is K-Means with 20 features, StandardScaler and K = 2.
 
-## 3. Classification
+| Metric | Result |
+|---|---:|
+| Silhouette Score | 0.4055 |
+| Reference Silhouette | 0.3064 |
+| Davies-Bouldin Index | 1.1298 |
+| Stability | 0.9995 |
+| Minimum cluster share | 5.38% |
 
-We implement Logistic Regression, Random Forest and XGBoost to predict whether a customer will churn. We also use Random Forest for feature selection and test whether keeping fewer features improves model performance.
+The model identifies 538 customers with low banking activity and a churn rate of 44.05%. The remaining 9,462 customers have a churn rate of 19.02%.
 
-The main problems are class imbalance, missing values and differences in feature distributions. Only 20.37% of customers belong to the churn class.
+This result can help the bank identify a small group of customers for reactivation and retention campaigns. However, the larger cluster may contain different customer types that are not separated by the current model.
 
-We handle these problems using class weights, median imputation, missing value indicators, log transformation, StandardScaler and One-Hot Encoding. Preprocessing and feature selection are fitted on the training set to avoid data leakage.
+E-Means also produces stable results in several configurations. Its results are included in the clustering comparison.
 
-We compare two feature sets using the same 80/20 train-test split: the original Kaggle features and the merged features with synthetic behavioral data.
+More details are available in the [clustering folder](clustering/README.md).
 
-### Results
+## Churn prediction
 
-ROC-AUC scores:
+We implement Logistic Regression, Random Forest and XGBoost to predict customer churn.
 
-| Model | Kaggle | Merged |
-|---|---:|---:|
-| Logistic Regression | 0.7772 | 0.7752 |
-| Random Forest | 0.8534 | 0.8550 |
-| Random Forest with feature selection | 0.8327 | 0.8566 |
-| XGBoost | 0.8715 | 0.8731 |
+We use correlation filtering and Permutation Importance to study the effect of feature selection. Class imbalance is handled using balanced sample weights.
 
-XGBoost achieves the highest ROC-AUC on the merged dataset:
+The models are trained and evaluated using the same stratified 80/20 train-test split.
 
-- Accuracy: 81.10%
-- Precision: 52.41%
-- Recall: 77.40%
-- F1-score: 0.6250
-- ROC-AUC: 0.8731
-- PR-AUC: 0.7197
+We compare eight feature and PCA configurations across three models, giving 24 classification experiments.
 
-The synthetic features provide only a small improvement in ROC-AUC. This is reasonable because the synthetic behavior is generated from existing customer information and does not represent real observed transactions.
+| Feature set | Logistic Regression | Random Forest | XGBoost |
+|---|---:|---:|---:|
+| Kaggle | 0.7772 | 0.8556 | 0.8715 |
+| Full merged | 0.8778 | 0.8867 | 0.8869 |
+| Filtered | 0.8764 | 0.8837 | 0.8883 |
+| Selected | 0.8724 | 0.8846 | 0.8879 |
 
-## 4. How to run
+The table reports ROC-AUC scores.
 
-Run clustering/main.py for customer segmentation and classification/main.py for churn prediction. Both scripts display their results and charts automatically.
+XGBoost with 38 filtered features achieves the highest ROC-AUC of 0.8883 and PR-AUC of 0.7645.
 
-All evaluation results and customer segment profiles are stored in results.json.
+Reducing the input from 52 to 17 original features maintains similar ROC-AUC performance. PCA reduces the number of input dimensions, but it also reduces classification performance in the tested configurations.
+
+More details are available in the [classification folder](classification/README.md).
+
+## Limitations
+
+The synthetic behavioral features are generated using assumptions about customer behavior and churn. The results describe performance on the simulated dataset and need further evaluation using independent data before real-world use.
+
+Clustering results also depend on feature selection, preprocessing and the chosen evaluation criteria.
+
+## How to run
+
+Install the required packages from the project root:
+
+    python -m pip install -r models/requirements.txt
+
+Run the notebooks and scripts in the following order:
+
+1. `feature_analysis/analyze_features.ipynb`
+2. `clustering/feature_selection.ipynb`
+3. `clustering/main.py`
+4. `clustering/ablation_study.ipynb`
+5. `classification/feature_selection.ipynb`
+6. `classification/main.py`
+7. `classification/ablation_study.ipynb`
+
+Run the Python scripts from the project root:
+
+    python models/clustering/main.py
+    python models/classification/main.py
+
+The clustering and classification pipelines save their results separately.
+
+- `clustering/results_clustering.json`
+- `classification/results_classification.json`
+
+The ablation notebooks read the saved results and display tables and charts without training the models again.
