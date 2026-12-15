@@ -1,12 +1,10 @@
 import matplotlib.pyplot as plt
 
 
-def visualize(importances):
-    fig, axes = plt.subplots(1, 2, figsize=(15, 6))
-
-    for ax, (dataset, importance) in zip(axes, importances.items()):
-        importance.head(15).sort_values().plot(kind='barh', ax=ax)
-        ax.set_title(dataset)
-
+def visualize(results, path):
+    scores = results.pivot(index='dataset', columns='model', values='roc_auc')
+    scores.plot.bar(figsize=(10, 5))
+    plt.ylabel('ROC-AUC')
     plt.tight_layout()
-    plt.show()
+    plt.savefig(path, dpi=150)
+    plt.close()
