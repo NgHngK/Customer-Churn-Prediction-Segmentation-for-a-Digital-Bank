@@ -25,3 +25,6 @@ venv/
 # System files
 .DS_Store
 Thumbs.db
+
+# Project datasets
+!data/**/*.csv
