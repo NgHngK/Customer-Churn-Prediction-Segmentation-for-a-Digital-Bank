@@ -1,15 +1,17 @@
 """
-Clean the generated behavior and join it to the Kaggle customers.
+Clean synthetic customer data and merge it with the Kaggle dataset.
 
-Uses Son's cleaning functions (cleaning_utils.py). Writes to data/cleaned/
-with the same file names as the standalone dataset, so later steps only change the folder.
+Uses Son's cleaning functions from cleaning_utils.py.
+Reads data from data/kaggle/ and data/synthetic_raw/.
+Saves cleaned tables in data/cleaned/ and the merged dataset
+in data/final/final_merged.csv.
 """
 
 import json
 
 import pandas as pd
 
-from cleaning_utils import (CHANNEL_MAP, PROCESSED_DIR, PROJECT_ROOT, build_customer_master, clean_complaints,
+from cleaning_utils import (CHANNEL_MAP, PROJECT_ROOT, build_customer_master, clean_complaints,
                         clean_monthly_behavior)
 
 KAGGLE_PATH = PROJECT_ROOT / "data/kaggle/bank_customer_churn.csv"
