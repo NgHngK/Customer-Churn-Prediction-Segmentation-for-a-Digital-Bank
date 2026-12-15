@@ -1,153 +1,207 @@
 # Churn Prediction
 
-**Previous run:** Numerical findings below are from the earlier V3 run. Generated output files have been removed. Run the notebooks and scripts to obtain fresh results.
+## 1. Overview
 
+Churn prediction aims to identify customers who may stop using banking services.
 
-## 1. Model choice and feature selection
+We compare Logistic Regression, Random Forest and XGBoost. Logistic Regression provides a simple baseline. Random Forest combines multiple decision trees, while XGBoost builds trees step by step to improve prediction results.
 
-We compare Logistic Regression, Random Forest and XGBoost. Logistic Regression is a simple baseline that estimates churn probability from the input features. Random Forest combines many decision trees to capture non-linear relationships and reduce the risk of relying on one tree. XGBoost builds trees step by step to correct earlier prediction errors. This comparison allows us to test both a simple linear model and more flexible tree-based models.
+The dataset contains 10,000 customers. About 20.37% belong to the churn class.
 
-We start with all 52 eligible input features. Numerical correlation filtering is fitted on the 6,000-customer fitting subset. We use the same 0.85 absolute Spearman threshold and prioritize original Kaggle variables and important behavior variables. This removes 14 features and leaves 38. For example, annual transaction count and average monthly transaction count have a correlation of 0.9781; annual and average monthly complaint counts have a correlation of 0.9976. Unlike clustering, the classification feature list can use the churn label to find useful predictors.
+We use a fixed stratified split of 8,000 training customers and 2,000 test customers so that all models are evaluated using the same data.
 
-Next, we train a Random Forest with 100 trees, minimum leaf size 2, balanced class weights and random seed 42. We use median imputation with missing indicators for numerical features and one-hot encoding for categorical features in this selection model. We measure permutation importance on the separate 2,000-customer inner validation set by shuffling each original feature twice and measuring the average decrease in ROC-AUC. If shuffling a feature reduces AUC, the model likely uses information from that feature. We keep features with a mean AUC decrease of at least 0.001, leaving 17 original features. The outer test set is not used to fit this selection step.
+## 2. Feature selection
 
-| Selected feature | Validation ROC-AUC decrease |
-| --- | --- |
-| product_group | 0.059947 |
-| age | 0.027863 |
-| country | 0.013082 |
-| age_group | 0.007802 |
-| balance | 0.006716 |
-| avg_csat_score | 0.006687 |
-| products_number | 0.005645 |
-| avg_resolution_days | 0.004151 |
-| balance_to_income | 0.004085 |
-| inactive_50_plus | 0.003992 |
-| failed_tx_rate | 0.003153 |
-| gender | 0.002203 |
-| atm_tx_12m | 0.002141 |
-| avg_monthly_complaints | 0.001670 |
-| net_cashflow_12m | 0.001651 |
-| failed_tx_12m | 0.001571 |
-| mobile_tx_share | 0.001142 |
+After removing IDs, dates, the target and other columns that are not used for training, we have 52 candidate features.
 
-Product group, age and country have the largest measured importance in this selection model. The final list also includes complaint experience, transaction failures, cash flow and transaction channels. Some derived variables, such as age group and product group, are retained together with the original variables. The numerical correlation rule does not test every categorical relationship. The importance scores depend on the fitted Random Forest and validation sample; they do not prove that a variable causes churn. Negative or small importance scores do not necessarily mean the feature is useless in every model.
+We first remove redundant numerical features using Spearman correlation. An absolute correlation above 0.85 is used as the filtering threshold.
 
-## 2. Preprocessing and class imbalance
+We then use Random Forest and Permutation Importance to measure how much each feature contributes to churn prediction.
 
-For final training, numerical features are filled with the median calculated on the training set. Missing indicators are added so the model can learn whether a value was missing. Nonnegative variables with training skewness above 2 are log-transformed, and numerical features are standardized. Categorical features are one-hot encoded, with unknown categories ignored when transforming the test set. All preprocessing steps are fitted using training data only. For PCA experiments, PCA is fitted after preprocessing; numerical values are standardized but one-hot columns keep their encoded scale.
+The training set is divided into 6,000 customers for fitting the selection model and 2,000 customers for validation.
 
-The dataset is imbalanced: only about one in five customers has churned. A model that predicts every customer as non-churn would already reach 79.65% accuracy on the test set but would identify no churn customers. We use balanced sample weights for the three models so the minority class has a greater effect during training. We do not apply SMOTE in the final experiment pipeline. All eight feature configurations use the same fixed train/test split and model settings. Logistic Regression uses a maximum of 1,000 iterations; Random Forest uses 200 trees with minimum leaf size 2; XGBoost uses 180 trees, maximum depth 4 and a learning rate of 0.05.
+Permutation Importance measures the decrease in validation ROC-AUC when the values of a feature are randomly shuffled. Features with an average ROC-AUC decrease of at least 0.001 are kept.
 
-## 3. Evaluation metrics and why we use them
+| Selection stage | Features |
+|---|---:|
+| All candidates | 52 |
+| After correlation filtering | 38 |
+| After Permutation Importance | 17 |
 
-The purpose of churn prediction is not only to classify customers correctly but also to help the bank decide which customers to contact. We therefore use several metrics rather than accuracy alone.
+The selected features include:
 
-- **Accuracy:** The share of all customers classified correctly. It is easy to understand but can be misleading with an imbalanced dataset.
-- **Balanced Accuracy:** The average of recall for churned and non-churned customers. It gives both classes equal importance.
-- **Precision:** The share of predicted churn customers who actually churn. Higher precision reduces unnecessary retention contacts and helps control campaign costs.
-- **Recall:** The share of actual churn customers identified by the model. Higher recall helps the bank miss fewer customers at risk of leaving.
-- **F1-score:** The harmonic mean of precision and recall. It provides a useful balance when both missed churn customers and unnecessary contacts matter.
-- **ROC-AUC:** Measures how well the model ranks churn customers above non-churn customers across decision thresholds. It is useful for comparing models without fixing a single threshold, but may hide differences in performance on the minority class.
-- **PR-AUC:** The precision-recall summary reported by the code is average precision (AP). It focuses on the positive churn class across thresholds and is especially useful for imbalanced data. The random ranking baseline is close to the positive class share, 0.2035 on this test set.
+- Product group and number of products.
+- Age, age group, country and gender.
+- Balance and balance-to-income ratio.
+- Average CSAT score and complaint resolution time.
+- Inactive customers aged 50 or above.
+- Failed transaction rate and failed transaction count.
+- ATM transactions and mobile transaction share.
+- Average monthly complaints and net cash flow.
 
-We use ROC-AUC and PR-AUC as key ranking metrics and also compare F1, precision and recall at each model's default decision threshold. The final business threshold should be chosen using validation data and the cost of a missed churn customer versus the cost of an unnecessary retention offer. Accuracy alone should not decide the final model.
+These features describe different aspects of customer profiles, banking activity and service experience.
 
-## 4. Ablation study design
+Feature selection is performed using training and validation data without using the test set.
 
-We train all three models on eight input configurations, giving 24 model runs. The purpose is to measure the effect of adding generated and derived features, removing redundant features, selecting important features and using PCA. In the table, the original feature count is different from the number of input dimensions after encoding, missing indicators and PCA.
+## 3. Preprocessing and class imbalance
 
-| Input set | Original features | Encoded dimensions | Model dimensions | Variance retained |
-| --- | --- | --- | --- | --- |
-| Kaggle | 10 | 13 | 13 | No PCA |
-| Added features | 42 | 61 | 61 | No PCA |
-| Merged | 52 | 74 | 74 | No PCA |
-| Filtered | 38 | 56 | 56 | No PCA |
-| Selected | 17 | 28 | 28 | No PCA |
-| Merged PCA 90% | 52 | 74 | 22 | 90.53% |
-| Merged PCA 95% | 52 | 74 | 29 | 95.22% |
-| Selected PCA 90% | 17 | 28 | 13 | 91.01% |
+The features have different scales, missing values and data types.
 
-## 5. Full model results
+We use median imputation, missing value indicators, log transformation, StandardScaler and One-Hot Encoding to prepare the data.
 
-The following tables report all 24 results on the same 2,000-customer test set. LR stands for Logistic Regression, RF for Random Forest and XGB for XGBoost. BA is Balanced Accuracy and AP is the reported PR-AUC. All values are shown as proportions, rounded to four decimal places.
+The preprocessing methods are fitted on the training set and then applied to the test set.
 
-**Logistic Regression (LR)**
+Since only about one fifth of customers belong to the churn class, a model can achieve high accuracy by predicting most customers as non-churn.
 
-| Input set | Acc. | BA | Prec. | Recall | F1 | ROC-AUC | AP |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Kaggle | 0.7135 | 0.7086 | 0.3872 | 0.7002 | 0.4987 | 0.7772 | 0.4679 |
-| Added features | 0.8015 | 0.7894 | 0.5081 | 0.7690 | 0.6119 | 0.8668 | 0.7175 |
-| Merged | 0.8115 | 0.8012 | 0.5247 | 0.7838 | 0.6286 | 0.8778 | 0.7491 |
-| Filtered | 0.8090 | 0.8014 | 0.5203 | 0.7887 | 0.6270 | 0.8764 | 0.7444 |
-| Selected | 0.7975 | 0.7851 | 0.5016 | 0.7641 | 0.6056 | 0.8724 | 0.7296 |
-| Merged PCA 90% | 0.7640 | 0.7366 | 0.4482 | 0.6904 | 0.5435 | 0.8100 | 0.6078 |
-| Merged PCA 95% | 0.7655 | 0.7485 | 0.4522 | 0.7199 | 0.5555 | 0.8279 | 0.6309 |
-| Selected PCA 90% | 0.7560 | 0.7288 | 0.4364 | 0.6830 | 0.5326 | 0.8170 | 0.5867 |
+We use balanced sample weights during training to give more importance to the minority class.
 
-**Random Forest (RF)**
+## 4. Evaluation metrics
 
-| Input set | Acc. | BA | Prec. | Recall | F1 | ROC-AUC | AP |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Kaggle | 0.8540 | 0.7318 | 0.6837 | 0.5258 | 0.5944 | 0.8556 | 0.6811 |
-| Added features | 0.8695 | 0.7342 | 0.7744 | 0.5061 | 0.6122 | 0.8688 | 0.7076 |
-| Merged | 0.8865 | 0.7659 | 0.8237 | 0.5627 | 0.6686 | 0.8867 | 0.7551 |
-| Filtered | 0.8845 | 0.7674 | 0.8056 | 0.5700 | 0.6676 | 0.8837 | 0.7454 |
-| Selected | 0.8800 | 0.7756 | 0.7601 | 0.5995 | 0.6703 | 0.8846 | 0.7512 |
-| Merged PCA 90% | 0.8425 | 0.6615 | 0.7323 | 0.3563 | 0.4793 | 0.8336 | 0.6307 |
-| Merged PCA 95% | 0.8495 | 0.6622 | 0.8011 | 0.3464 | 0.4837 | 0.8559 | 0.6637 |
-| Selected PCA 90% | 0.8655 | 0.7253 | 0.7654 | 0.4889 | 0.5967 | 0.8677 | 0.6947 |
+We use several metrics because accuracy alone does not provide enough information for an imbalanced classification problem.
 
-**XGBoost (XGB)**
+Accuracy measures the percentage of correct predictions. Balanced Accuracy gives equal importance to the two classes.
 
-| Input set | Acc. | BA | Prec. | Recall | F1 | ROC-AUC | AP |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Kaggle | 0.7955 | 0.7783 | 0.4984 | 0.7494 | 0.5986 | 0.8715 | 0.7206 |
-| Added features | 0.8190 | 0.7958 | 0.5394 | 0.7568 | 0.6299 | 0.8719 | 0.7282 |
-| Merged | 0.8390 | 0.8157 | 0.5777 | 0.7764 | 0.6625 | 0.8869 | 0.7632 |
-| Filtered | 0.8445 | 0.8246 | 0.5876 | 0.7912 | 0.6743 | 0.8883 | 0.7645 |
-| Selected | 0.8325 | 0.8171 | 0.5629 | 0.7912 | 0.6578 | 0.8879 | 0.7563 |
-| Merged PCA 90% | 0.8020 | 0.7522 | 0.5103 | 0.6683 | 0.5787 | 0.8388 | 0.6424 |
-| Merged PCA 95% | 0.8130 | 0.7811 | 0.5295 | 0.7273 | 0.6128 | 0.8615 | 0.6911 |
-| Selected PCA 90% | 0.7965 | 0.7854 | 0.5000 | 0.7666 | 0.6052 | 0.8652 | 0.6934 |
+Precision measures how many customers predicted as churn actually churn. This is important when retention campaigns have limited resources.
 
-## 6. Effect of adding synthetic and engineered features
+Recall measures how many actual churn customers are correctly identified. Higher recall helps the bank find more customers who may leave.
 
-Using Kaggle features only, Logistic Regression, Random Forest and XGBoost reach ROC-AUC values of 0.7772, 0.8556 and 0.8715. After adding the new features, the full merged inputs reach 0.8778, 0.8867 and 0.8869. This is an increase of about 0.1006, 0.0311 and 0.0154, respectively. The improvement is largest for Logistic Regression. This suggests that the added behavior and derived variables give useful signals to the models in the generated dataset.
+F1-score combines Precision and Recall into a single measure.
 
-The added-feature set alone achieves ROC-AUC of 0.8668, 0.8688 and 0.8719. However, some of the added variables are derived from Kaggle variables, so this is not a comparison between two completely independent data sources. Also, the generated behavior is partly based on the existing churn label. The results therefore show how well models learn the patterns in the simulated dataset, not how much real-world accuracy would improve if a bank collected the same features.
+ROC-AUC measures how well a model ranks churn customers above non-churn customers across different decision thresholds.
 
-## 7. Effect of feature selection
+PR-AUC measures performance based on Precision and Recall. It is particularly useful when the positive class is smaller than the negative class.
 
-Correlation filtering reduces the original inputs from 52 to 38 (26.92% fewer). On XGBoost, ROC-AUC increases slightly from 0.8869 to 0.8883, AP from 0.7632 to 0.7645 and F1 from 0.6625 to 0.6743. This is the best observed ROC-AUC, AP and F1 among the 24 configurations. The improvement is small, so we cannot claim it is statistically significant without repeated testing or uncertainty estimates.
+We consider ROC-AUC and PR-AUC together with Precision, Recall and F1-score when comparing the models.
 
-The 17 selected features reduce the original feature count by 67.31% and the encoded dimensions from 74 to 28 (62.16% fewer). XGBoost still reaches ROC-AUC of 0.8879, only 0.0004 below the 38-feature model and 0.0010 above the full merged model. Its AP is 0.7563 and its F1 is 0.6578. Random Forest with the 17 features reaches ROC-AUC 0.8846 and F1 0.6703, compared with 0.8867 and 0.6686 on the full set. Logistic Regression reaches 0.8724 with the 17 features, compared with 0.8778 on the full set.
+## 5. Ablation study
 
-The results show a useful trade-off. We can use fewer features and still achieve very similar ROC-AUC, especially with tree-based models. The 17-feature set is easier to maintain and explain, while the 38-feature set gives slightly better ranking and F1 in the current XGBoost run. We keep both as candidates instead of assuming that the smallest set is always best.
+We compare eight input configurations using the same three models.
 
-## 8. Effect of PCA on classification
+The purpose is to measure whether synthetic data, feature selection and dimensionality reduction improve churn prediction.
 
-PCA reduces the full merged input from 74 encoded dimensions to 22 components at the 90% target (90.53% variance retained) or 29 components at the 95% target (95.22% retained). Applying PCA to the 17 selected features reduces the 28 encoded dimensions to 13 components (91.01% retained). However, every PCA configuration has lower ROC-AUC than its corresponding non-PCA configuration for all three models.
+| Feature set | Original features | Input dimensions |
+|---|---:|---:|
+| Kaggle | 10 | 13 |
+| Synthetic and engineered | 42 | 61 |
+| Full merged | 52 | 74 |
+| Full merged PCA 90% | 52 | 22 |
+| Full merged PCA 95% | 52 | 29 |
+| Correlation filtered | 38 | 56 |
+| Selected | 17 | 28 |
+| Selected PCA 90% | 17 | 13 |
 
-For XGBoost, full PCA at 90% reduces ROC-AUC from 0.8869 to 0.8388 and AP from 0.7632 to 0.6424. Full PCA at 95% gives ROC-AUC of 0.8615 and AP of 0.6911. Selected PCA at 90% gives ROC-AUC of 0.8652, compared with 0.8879 before PCA. Similar drops appear for Logistic Regression and Random Forest. These results suggest that the directions with the most variance do not necessarily contain all the information useful for predicting churn. PCA also changes the meaning of the original variables, making business explanations harder. We therefore prefer direct feature selection rather than PCA for the current churn prediction task.
+The input dimensions can be higher than the number of original features because of One-Hot Encoding and missing value indicators.
 
-## 9. Current classification candidate and business implications
+PCA reduces the number of input dimensions by combining features into new components.
 
-The filtered XGBoost model has the highest observed ROC-AUC (0.8883) and AP (0.7645). It also achieves accuracy of 84.45%, balanced accuracy of 82.46%, precision of 58.76%, recall of 79.12% and F1 of 0.6743. Based on the 407 actual churn customers in the test set, the saved precision and recall correspond to 322 correctly identified churn customers, 85 missed churn customers and 226 non-churn customers incorrectly flagged. This gives the bank a broad group of customers for a retention campaign.
+## 6. ROC-AUC comparison
 
-Random Forest on the full merged features has higher accuracy (88.65%) and precision (82.37%), but recall is only 56.27%. It identifies fewer churn customers, while making fewer unnecessary contacts. If the bank has a limited retention budget, this higher-precision model or a higher probability threshold may be useful. If missing customers is more costly, XGBoost's higher recall may be preferred. The 17-feature XGBoost model is also a practical option because its ranking performance is nearly the same with much fewer original inputs.
+| Feature set | Logistic Regression | Random Forest | XGBoost |
+|---|---:|---:|---:|
+| Kaggle | 0.7772 | 0.8556 | 0.8715 |
+| Synthetic and engineered | 0.8668 | 0.8688 | 0.8719 |
+| Full merged | 0.8778 | 0.8867 | 0.8869 |
+| Full merged PCA 90% | 0.8100 | 0.8336 | 0.8369 |
+| Full merged PCA 95% | 0.8279 | 0.8559 | 0.8624 |
+| Correlation filtered | 0.8764 | 0.8837 | 0.8883 |
+| Selected | 0.8724 | 0.8846 | 0.8879 |
+| Selected PCA 90% | 0.8170 | 0.8667 | 0.8638 |
 
-These comparisons use the existing test split. Although feature selection and preprocessing were fitted without using that test set, the test results have now been used to compare many configurations. The highest observed score should therefore be treated as a candidate result, not a fully independent final estimate. A new holdout or nested cross-validation is needed before making a strong final performance claim.
+Adding synthetic and engineered features improves ROC-AUC for all three models when compared with the Kaggle baseline.
 
-## Files and reproducibility
+Logistic Regression improves from 0.7772 to 0.8778 using the full merged feature set. Random Forest improves from 0.8556 to 0.8867.
 
-- [feature_selection.ipynb](feature_selection.ipynb): correlation filtering and permutation importance.
-- `selected_features.json` (generated): feature sets used for training.
-- [ablation_study.ipynb](ablation_study.ipynb): saved comparison tables and plots.
-- `results_classification.json` (generated): all 24 model runs and PCA dimensions.
+XGBoost achieves its highest ROC-AUC of 0.8883 using 38 correlation-filtered features.
 
-Run `python models/classification/main.py` from the project root.
+## 7. Detailed model results
 
-## Saved figure
+| Feature set | Model | Accuracy | Balanced accuracy | Precision | Recall | F1 | ROC-AUC | PR-AUC |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Kaggle | LR | .7135 | .7086 | .3872 | .7002 | .4987 | .7772 | .4679 |
+| Kaggle | RF | .8540 | .7318 | .6837 | .5258 | .5944 | .8556 | .6811 |
+| Kaggle | XGB | .7955 | .7783 | .4984 | .7494 | .5986 | .8715 | .7206 |
+| Synthetic | LR | .8015 | .7894 | .5081 | .7690 | .6119 | .8668 | .7175 |
+| Synthetic | RF | .8695 | .7342 | .7744 | .5061 | .6122 | .8688 | .7076 |
+| Synthetic | XGB | .8190 | .7958 | .5394 | .7568 | .6299 | .8719 | .7282 |
+| Merged | LR | .8115 | .8012 | .5247 | .7838 | .6286 | .8778 | .7491 |
+| Merged | RF | .8865 | .7659 | .8237 | .5627 | .6686 | .8867 | .7551 |
+| Merged | XGB | .8390 | .8157 | .5777 | .7764 | .6625 | .8869 | .7632 |
+| Merged PCA 90% | LR | .7640 | .7366 | .4482 | .6904 | .5435 | .8100 | .6078 |
+| Merged PCA 90% | RF | .8380 | .6550 | .7085 | .3464 | .4653 | .8336 | .6255 |
+| Merged PCA 90% | XGB | .8005 | .7522 | .5074 | .6708 | .5778 | .8369 | .6439 |
+| Merged PCA 95% | LR | .7655 | .7485 | .4522 | .7199 | .5555 | .8279 | .6309 |
+| Merged PCA 95% | RF | .8495 | .6586 | .8155 | .3366 | .4765 | .8559 | .6650 |
+| Merged PCA 95% | XGB | .8170 | .7882 | .5365 | .7396 | .6219 | .8624 | .6929 |
+| Filtered | LR | .8090 | .8014 | .5203 | .7887 | .6270 | .8764 | .7444 |
+| Filtered | RF | .8845 | .7674 | .8056 | .5700 | .6676 | .8837 | .7454 |
+| Filtered | XGB | .8445 | .8246 | .5876 | .7912 | .6743 | .8883 | .7645 |
+| Selected | LR | .7975 | .7851 | .5016 | .7641 | .6056 | .8724 | .7296 |
+| Selected | RF | .8800 | .7756 | .7601 | .5995 | .6703 | .8846 | .7512 |
+| Selected | XGB | .8325 | .8171 | .5629 | .7912 | .6578 | .8879 | .7563 |
+| Selected PCA 90% | LR | .7560 | .7288 | .4364 | .6830 | .5326 | .8170 | .5867 |
+| Selected PCA 90% | RF | .8700 | .7355 | .7753 | .5086 | .6142 | .8667 | .6896 |
+| Selected PCA 90% | XGB | .7935 | .7817 | .4952 | .7617 | .6002 | .8638 | .6923 |
 
-Generated after training: `classification_metrics.png`.
+LR: Logistic Regression. RF: Random Forest. XGB: XGBoost.
+
+## 8. Effect of feature selection
+
+Feature selection reduces the original input from 52 to 17 features, a reduction of 67.31%.
+
+XGBoost with 17 selected features achieves a ROC-AUC of 0.8879, compared with 0.8869 using all 52 features.
+
+Random Forest achieves a ROC-AUC of 0.8846 using the selected features, compared with 0.8867 using the full merged data.
+
+These results show that a smaller feature set can maintain similar prediction performance.
+
+The 38 filtered features provide the best overall XGBoost results, while the 17 selected features provide a simpler alternative with a small decrease in PR-AUC and F1-score.
+
+## 9. Effect of PCA
+
+PCA reduces the full encoded input from 74 dimensions to 22 dimensions while retaining 90.53% of the variance. With a 95% variance target, it keeps 29 dimensions and retains 95.22% of the variance.
+
+When applied to the selected feature set, PCA reduces 28 encoded dimensions to 13 components and retains 91.01% of the variance.
+
+However, PCA reduces ROC-AUC for all three models in the tested configurations.
+
+For XGBoost, ROC-AUC decreases from 0.8869 with the full merged features to 0.8369 with PCA at 90% and 0.8624 with PCA at 95%.
+
+This suggests that some information useful for churn prediction may be lost during dimensionality reduction. PCA is based on variance and does not directly select information related to churn.
+
+We prefer direct feature selection because it maintains better prediction performance and keeps the original features easier to explain.
+
+## 10. Model choice
+
+XGBoost with 38 filtered features gives the strongest overall results among the tested configurations.
+
+| Metric | Result |
+|---|---:|
+| Accuracy | 84.45% |
+| Balanced Accuracy | 82.46% |
+| Precision | 58.76% |
+| Recall | 79.12% |
+| F1-score | 0.6743 |
+| ROC-AUC | 0.8883 |
+| PR-AUC | 0.7645 |
+
+The model identifies about 79% of churn customers. About 59% of customers predicted as churn actually belong to the churn class.
+
+Random Forest provides a different trade-off. Using all merged features, it achieves a higher Precision of 82.37%, but its Recall is lower at 56.27%.
+
+Random Forest may therefore be useful when retention resources are limited and false positive predictions are costly. XGBoost is more suitable when identifying a larger share of churn customers is the main goal.
+
+## 11. Limitations
+
+The behavioral data is synthetic and is generated using assumptions about customer profiles and churn behavior. The results measure model performance within this simulated dataset.
+
+The experiments also use the same test set for comparison. An additional independent evaluation would be needed to confirm the performance of the chosen model.
+
+The reported scores should therefore not be treated as evidence of real-world banking performance.
+
+## 12. Results and execution
+
+Run `feature_selection.ipynb` first to generate the feature lists. Then run `main.py` to train and evaluate the models.
+
+The complete results are stored in `results_classification.json`. The notebook `ablation_study.ipynb` reads these results and displays the comparisons.
+
+![Classification metrics](classification_metrics.png)
