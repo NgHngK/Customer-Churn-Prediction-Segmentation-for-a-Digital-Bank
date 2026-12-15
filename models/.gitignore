@@ -1,0 +1,6 @@
+# Local model artifacts
+**/checkpoints/
+**/best_model.joblib
+**/best_model.json
+__pycache__/
+*.pyc
