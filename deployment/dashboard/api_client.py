@@ -4,9 +4,20 @@ import os
 import requests
 import streamlit as st
 
-API_URL = os.getenv('API_URL', 'http://localhost:8000').rstrip('/')
+
+def _setting(name, default=None):
+    """Environment variable first, then Streamlit secrets (used on Streamlit Community Cloud)."""
+    if os.getenv(name):
+        return os.getenv(name)
+    try:
+        return st.secrets.get(name, default)
+    except Exception:  # no secrets file when running locally
+        return default
+
+
+API_URL = _setting('API_URL', 'http://localhost:8000').rstrip('/')
 # Link shown to users for HTML reports; the API may be reached internally by another name
-PUBLIC_API_URL = os.getenv('PUBLIC_API_URL', API_URL).rstrip('/')
+PUBLIC_API_URL = (_setting('PUBLIC_API_URL') or API_URL).rstrip('/')
 TIMEOUT = 90  # free-tier services can take time to wake up
 
 
