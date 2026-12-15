@@ -6,6 +6,7 @@ import numpy as np
 from preprocessing import preprocess
 from model import train_emeans, train_kmeans
 from evaluation import find_best_k
+from checkpoint_utils import slug
 
 EXPERIMENTS = [
     ('Kaggle', 'Kaggle', 'log_clip', None),
@@ -22,20 +23,29 @@ EXPERIMENTS = [
 ]
 
 
-def prepare_data(df, columns, method, target=None):
-    data = preprocess(df, columns, method)
+def prepare_data(df, columns, method, target=None, return_state=False):
+    data, state = preprocess(df, columns, method, return_state=True)
     if target is None:
+        if return_state:
+            return data, 1.0, state, None
         return data, 1.0
 
     pca = PCA(n_components=target, svd_solver='full')
     data = pca.fit_transform(data)
-    return data, pca.explained_variance_ratio_.sum()
+    variance = pca.explained_variance_ratio_.sum()
+    if return_state:
+        return data, variance, state, pca
+    return data, variance
 
 
-def run_experiment(df, columns, method, target, reference, train):
-    data, variance = prepare_data(df, columns, method, target)
+def run_experiment(df, columns, method, target, reference, train, folder, label, source, name):
+    data, variance, state, pca = prepare_data(df, columns, method, target, return_state=True)
+    base = {"task": "clustering", "features": columns, "preprocessing": state, "pca": pca,
+            "dataset": label, "source_set": source, "method": method, "model": name,
+            "pca_target": target, "variance_retained": variance,
+            "input_dimensions": data.shape[1]}
 
-    k, metrics = find_best_k(data, train, reference=reference)
+    k, metrics = find_best_k(data, train, reference=reference, checkpoint_dir=folder, checkpoint_base=base)
 
     metrics['features'] = len(columns)
     metrics['input_dimensions'] = data.shape[1]
@@ -45,7 +55,7 @@ def run_experiment(df, columns, method, target, reference, train):
     return k, metrics
 
 
-def run_search(df, sets):
+def run_search(df, sets, folder):
     results = []
     skipped = []
     reference = preprocess(df, sets['Full numeric'], 'log_clip')
@@ -57,7 +67,8 @@ def run_search(df, sets):
                 if name in skipped:
                     continue
                 try:
-                    k, metrics = run_experiment(df, sets[source], method, target, reference, train)
+                    path = folder / slug(name) / slug(label + "_" + method)
+                    k, metrics = run_experiment(df, sets[source], method, target, reference, train, path, label, source, name)
                 except ImportError as e:
                     print(name, 'skipped:', e)
                     skipped.append(name)

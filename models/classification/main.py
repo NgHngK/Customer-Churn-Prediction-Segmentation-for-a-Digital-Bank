@@ -1,5 +1,6 @@
 from pathlib import Path
 import json
+import sys
 
 import pandas as pd
 from sklearn.decomposition import PCA
@@ -14,6 +15,9 @@ from visualization import visualize
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 
+sys.path.insert(0, str(HERE.parent))
+from checkpoint_utils import run_directory, save_checkpoint, load_checkpoint, save_best, slug
+
 EXPERIMENTS = [
     ('Kaggle', 'Kaggle', None),
     ('Synthetic', 'Synthetic', None),
@@ -26,8 +30,9 @@ EXPERIMENTS = [
 ]
 
 
-def run_experiment(train, test, columns, label, target):
-    X_train, X_test, names = preprocess(train[columns], test[columns])
+def run_experiment(train, test, columns, label, target, folder):
+    X_train, X_test, names, state = preprocess(train[columns], test[columns], return_state=True)
+    pca = None
     variance = 1.0
 
     if target is not None:
@@ -43,6 +48,12 @@ def run_experiment(train, test, columns, label, target):
     rows = []
 
     for name, model in models().items():
+        path = folder / slug(label) / (slug(name) + '.joblib')
+        if path.exists():
+            rows.append(load_checkpoint(path)['metrics'])
+            print('Resumed:', label, name, flush=True)
+            continue
+
         model.fit(X_train, y_train, sample_weight=weights)
 
         metrics = evaluate(model, X_test, y_test)
@@ -53,6 +64,10 @@ def run_experiment(train, test, columns, label, target):
         metrics['input_dimensions'] = X_train.shape[1]
         metrics['pca_target'] = target
         metrics['variance_retained'] = variance
+        checkpoint = {'task': 'classification', 'model': model, 'features': columns,
+                      'preprocessing': state, 'pca': pca, 'metrics': metrics,
+                      'encoded_feature_names': names}
+        save_checkpoint(path, checkpoint)
         rows.append(metrics)
 
     print(label, 'dimensions:', X_train.shape[1], flush=True)
@@ -60,7 +75,9 @@ def run_experiment(train, test, columns, label, target):
 
 
 def main():
-    df = pd.read_csv(ROOT / 'data/final/final_features.csv')
+    dataset = ROOT / 'data/final/final_features.csv'
+    folder = run_directory(HERE, dataset)
+    df = pd.read_csv(dataset)
     sets = json.loads((HERE / 'selected_features.json').read_text())
 
     train = df[df['split'] == 'train']
@@ -70,11 +87,15 @@ def main():
 
     with threadpool_limits(limits=2):
         for label, source, target in EXPERIMENTS:
-            rows.extend(run_experiment(train, test, sets[source], label, target))
+            rows.extend(run_experiment(train, test, sets[source], label, target, folder))
 
     results = pd.DataFrame(rows)
     results.to_json(HERE / 'results_classification.json', orient='records', indent=2)
     print(results.round(4).to_string(index=False))
+
+    best = results.sort_values(['roc_auc', 'pr_auc'], ascending=False).iloc[0]
+    path = folder / slug(best['dataset']) / (slug(best['model']) + '.joblib')
+    save_best(HERE, folder, path, load_checkpoint(path))
 
     visualize(results, HERE / 'classification_metrics.png')
     return results

@@ -1,16 +1,20 @@
 from pathlib import Path
 import json
+import sys
 
 import pandas as pd
 from threadpoolctl import threadpool_limits
 
-from model import train_emeans, train_kmeans
-from find_k import run_search, prepare_data
 from segments import profile_clusters
 from visualization import visualize, plot_metrics
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
+
+sys.path.insert(0, str(HERE.parent))
+from checkpoint_utils import run_directory, load_checkpoint, save_best, slug
+from inference import transform
+from find_k import run_search
 
 
 def select_model(results):
@@ -23,25 +27,21 @@ def select_model(results):
 
 
 def main():
-    df = pd.read_csv(ROOT / 'data/final/final_features.csv')
+    dataset = ROOT / 'data/final/final_features.csv'
+    folder = run_directory(HERE, dataset)
+    df = pd.read_csv(dataset)
     sets = json.loads((HERE / 'selected_features.json').read_text())
 
-    results, skipped = run_search(df, sets)
+    results, skipped = run_search(df, sets, folder)
 
     best = select_model(results)
     columns = sets[best['source_set']]
-    target = None
-    if pd.notna(best['pca_target']):
-        target = float(best['pca_target'])
-
-    if best['model'] == 'K-Means':
-        train = train_kmeans
-    else:
-        train = train_emeans
-
+    path = folder / slug(best['model']) / slug(best['dataset'] + '_' + best['method']) / f"k_{int(best['k']):02d}.joblib"
+    checkpoint = load_checkpoint(path)
     with threadpool_limits(limits=2):
-        data, _ = prepare_data(df, columns, best['method'], target)
-        centroids, labels = train(data, int(best['k']))
+        data = transform(df, checkpoint)
+    labels = checkpoint['labels']
+    save_best(HERE, folder, path, checkpoint)
 
     profiles = profile_clusters(df, labels, columns)
     variance = visualize(data, labels, HERE / 'clusters.png')
