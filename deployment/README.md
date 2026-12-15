@@ -40,6 +40,24 @@ streamlit run app.py                       # uses API_URL, default http://localh
 
 Run the tests from `deployment/` with `python -m pytest tests -q`.
 
+## Cloud deployment
+
+| Service | Platform | Settings |
+| --- | --- | --- |
+| API | Render, free web service | Docker, Dockerfile `deployment/docker/api.Dockerfile`, build context: project root, health check `/health` |
+| Dashboard | Streamlit Community Cloud | Main file `deployment/dashboard/app.py`; secret `API_URL` set to the API address |
+
+The API image copies only what it needs (deployment code, `models/inference.py`, the two selected checkpoints and `data/final/final_features.csv`) and builds the monitoring reports during the build. Under a 512 MB memory limit, as on the Render free plan, it used about 320 MB after lookups, batch scoring of 300 customers and a live drift report.
+
+Free Render services sleep after 15 minutes without traffic; the first request then takes about a minute. Open the dashboard a few minutes before a demo. `docker/dashboard.Dockerfile` runs the dashboard in a container instead, for example on a second Render service.
+
+To build and run the API image locally from the project root:
+
+```bash
+docker build -f deployment/docker/api.Dockerfile -t churn-api .
+docker run -p 8000:8000 churn-api
+```
+
 ## API
 
 | Method | Path | Description |
