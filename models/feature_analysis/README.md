@@ -1,68 +1,39 @@
 # Feature Analysis
 
-## Overview
+The results below are from the completed experiments on the supplied dataset. Generated files are not included in this package. Run the notebooks and scripts to reproduce the results and create checkpoints.
 
-Before training the models, we study the data to understand the distribution, range, missing values and relationships between features. This helps us decide which features should be kept and how they should be processed.
 
-The final dataset contains 10,000 customers and 61 columns. After removing customer IDs, dates, the churn label, RFM scores and other columns that are not used for training, we have 52 candidate features.
+Before training, we examine missing values, data distributions and correlations. Some missing values have a clear business meaning. For example, a customer with no resolved complaint does not have a resolution time or a customer satisfaction (CSAT) score. A customer with a short account history may not have enough records to calculate a trend. Therefore, removing every row with missing values would remove useful customers and could change the population.
 
-## Missing values
-
-Some features have missing values because of the way customers use banking services. For example, customers who have never made a complaint do not have a complaint resolution time or a customer satisfaction score. Customers with a short account history may also have missing transaction trends.
-
-The following missing rates are calculated on the training set.
-
-| Feature | Missing rate |
-|---|---:|
+| Feature (training data) | Missing rate |
+| --- | --- |
 | Average pending days | 94.31% |
 | Average resolution days | 53.93% |
 | Average CSAT score | 53.93% |
 | Transaction H2/H1 ratio | 2.39% |
 | Transaction Q4/Q3 ratio | 1.25% |
-| Last three months transaction ratio | 0.90% |
-| Last three months login ratio | 0.90% |
-| Transaction trend slope | 0.88% |
-| Login trend slope | 0.88% |
-| Balance trend slope | 0.88% |
-| Transaction variation | 0.88% |
+| Transaction and login last-three-month ratios | 0.90% each |
+| Transaction, login and balance trend slopes; transaction CV | 0.88% each |
 
-We keep these customers because missing values do not always indicate data errors. Median imputation and missing value indicators are used where appropriate.
+We also find skewed distributions. In the training set, recency has a skewness of 4.50, transaction variation has a skewness of 3.13, and the last-three-month login ratio has a skewness of 7.36. Some customers have much higher values than most other customers. This is important for distance-based clustering because a small number of large values can strongly affect distances. We therefore test log transformation, percentile clipping and different scaling methods.
 
-## Feature distributions
+Several features provide nearly the same information. We use the absolute Spearman correlation because it measures whether two variables tend to move in the same order, even when their relationship is not linear. A correlation above 0.85 is used as a practical rule for checking redundant numerical features. It is a chosen threshold, not a statistical significance test.
 
-The features have different ranges and distributions. Balance and estimated salary have much larger values than transaction counts, age and customer satisfaction scores.
+| Feature pair (training set) | Absolute Spearman correlation |
+| --- | --- |
+| Unresolved complaints / open complaint flag | 0.9999 |
+| Total transactions / successful transactions | 0.9998 |
+| Total complaints / average monthly complaints | 0.9976 |
+| Annual amount / average monthly amount | 0.9846 |
+| Annual transactions / average monthly transactions | 0.9789 |
+| Estimated salary / average payment | 0.9739 |
+| Net cash flow / balance trend | 0.9214 |
+| Login trend / last-three-month login ratio | 0.8788 |
 
-Some features also have highly skewed distributions. Recency has a skewness of 4.50, transaction variation has a skewness of 3.13, and the last three months login ratio has a skewness of 7.36.
+Keeping all highly related features may give the same type of information too much weight in clustering. In classification, redundant features can also increase the model size and make results harder to explain. However, a high correlation does not mean that one feature is always useless. For example, salary and average payment are different business concepts even though they are strongly related in this generated dataset. We compare full and reduced feature sets rather than assuming that removing features will always improve the result.
 
-These differences can affect distance-based models such as K-Means and E-Means. We test log transformation, percentile clipping, StandardScaler and RobustScaler to reduce their effects.
+## Files
 
-Scaling is also used for Logistic Regression and PCA.
-
-## Correlation analysis
-
-We use Spearman correlation to find features that contain similar information. Spearman correlation can measure relationships between variables even when their relationship is not linear.
-
-An absolute correlation above 0.85 is used as a rule for checking redundant features.
-
-| Feature pair | Absolute correlation |
-|---|---:|
-| Unresolved complaints and open complaint flag | 0.9999 |
-| Total transactions and successful transactions | 0.9998 |
-| Total complaints and monthly complaints | 0.9976 |
-| Annual transaction amount and monthly amount | 0.9846 |
-| Annual transactions and monthly transactions | 0.9789 |
-| Estimated salary and average payment | 0.9739 |
-| Net cash flow and balance trend | 0.9214 |
-| Login trend and recent login ratio | 0.8788 |
-
-Highly correlated features may give the same information too much weight during clustering. They can also increase model size and make classification results harder to explain.
-
-However, correlation alone is not enough to decide whether a feature should be removed. We compare the full feature set with smaller feature sets during model evaluation.
-
-## Feature selection
-
-Clustering and classification use different feature selection methods because they have different goals.
-
-Clustering uses customer information and behavior without using the churn label. Classification uses both correlation analysis and model-based feature importance to find useful predictors.
-
-The analysis is available in [analyze_features.ipynb](analyze_features.ipynb).
+- [analyze_features.ipynb](analyze_features.ipynb): analysis code and tables.
+- [Clustering feature selection](../clustering/feature_selection.ipynb): unsupervised selection.
+- [Classification feature selection](../classification/feature_selection.ipynb): supervised selection.
