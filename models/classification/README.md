@@ -61,4 +61,4 @@ Run `feature_selection.ipynb`, then `python models/classification/main.py` from 
 ## Model checkpoints
 
 
-Each of the eight input configurations saves a separate checkpoint for each classifier in `checkpoints/<run_id>/<dataset>/<model>.joblib`. The checkpoint includes the trained model, feature list, fitted preprocessing, optional PCA and evaluation metrics. Running `main.py` again reuses completed checkpoints from the same run. `best_model.joblib` is selected by ROC-AUC and then PR-AUC. Use `../inference.py` for prediction; see the [model README](../README.md) for commands.
+Each of the eight input configurations saves a separate checkpoint for each classifier in `checkpoints/<dataset>/<model>.joblib`. The checkpoint includes the trained model, feature list, fitted preprocessing, optional PCA and evaluation metrics. Running `main.py` again reuses completed checkpoints from the same run. `best_model.joblib` is selected by ROC-AUC and then PR-AUC. Use `../inference.py` for prediction; see the [model README](../README.md) for commands.

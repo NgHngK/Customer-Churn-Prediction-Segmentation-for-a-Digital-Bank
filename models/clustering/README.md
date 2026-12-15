@@ -73,4 +73,4 @@ Run `feature_selection.ipynb`, then `python models/clustering/main.py` from the 
 ## Model checkpoints
 
 
-Each algorithm, input configuration, preprocessing method and K has its own checkpoint in `checkpoints/<run_id>/<algorithm>/<dataset_method>/k_XX.joblib`. The file contains centroids, training labels, the original feature list, fitted preprocessing, optional PCA and evaluation metrics. Running `main.py` again skips completed K values. `best_model.joblib` uses the existing model selection rules. Use `../inference.py` to assign new customers to saved centroids; see the [model README](../README.md) for commands.
+Each algorithm, input configuration, preprocessing method and K has its own checkpoint in `checkpoints/<algorithm>/<dataset_method>/k_XX.joblib`. The file contains centroids, training labels, the original feature list, fitted preprocessing, optional PCA and evaluation metrics. Running `main.py` again skips completed K values. `best_model.joblib` uses the existing model selection rules. Use `../inference.py` to assign new customers to saved centroids; see the [model README](../README.md) for commands.

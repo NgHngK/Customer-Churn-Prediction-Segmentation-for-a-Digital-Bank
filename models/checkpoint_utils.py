@@ -25,8 +25,23 @@ def run_directory(here, dataset):
             versions[name] = None
     digest.update(json.dumps(versions, sort_keys=True).encode())
     run_id = digest.hexdigest()[:20]
-    folder = here / 'checkpoints' / run_id
+    folder = here / 'checkpoints'
     folder.mkdir(parents=True, exist_ok=True)
+    marker = folder / 'run_id.txt'
+
+    if marker.exists():
+        saved_id = marker.read_text(encoding='utf-8').strip()
+
+        if saved_id != run_id:
+            raise RuntimeError(
+                'Checkpoint configuration changed. '
+                'Back up the checkpoints folder before training again.'
+            )
+
+    elif any(folder.iterdir()):
+        raise RuntimeError('Checkpoint run ID is missing.')
+
+    marker.write_text(run_id, encoding='utf-8')
     return folder
 
 
@@ -48,7 +63,7 @@ def load_checkpoint(path):
 
 def save_best(here, folder, path, checkpoint):
     save_checkpoint(here / 'best_model.joblib', checkpoint)
-    info = {'run_id': folder.name, 'checkpoint': str(path.relative_to(here)),
+    info = {'run_id': (folder / 'run_id.txt').read_text().strip(), 'checkpoint': str(path.relative_to(here)),
             'metrics': checkpoint['metrics'], 'features': checkpoint['features']}
     for key in ['task', 'dataset', 'source_set', 'method', 'model', 'pca_target', 'input_dimensions']:
         if key in checkpoint and isinstance(checkpoint[key], (str, int, float, type(None))):
