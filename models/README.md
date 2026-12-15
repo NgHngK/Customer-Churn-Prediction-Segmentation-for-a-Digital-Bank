@@ -1,79 +1,46 @@
 # Model Development
 
-**Owner:** Hưng
+**Previous run:** Numerical findings below are from the earlier V3 run. Generated output files have been removed. Run the notebooks and scripts to obtain fresh results.
 
-## 1. Overview
 
-This part of the project focuses on customer segmentation and churn prediction. We use the original Kaggle dataset together with synthetic behavioral data, including transaction history, app usage and customer complaints.
+## Modeling objectives and data preparation
 
-## 2. Clustering
+This project has two main modeling tasks. The first task is customer segmentation, which uses clustering to find groups of customers with similar banking behavior. The second task is churn prediction, which uses classification to identify customers who may leave the bank. The two tasks have different goals, so they do not need to use the same set of input features. We use K-Means and plan to compare it with E-Means for segmentation. For churn prediction, we compare Logistic Regression, Random Forest and XGBoost.
 
-We implement K-Means and E-Means to group customers based on their banking behavior. The selected features describe transaction frequency, transaction amount, recency, app login frequency, mobile usage, transaction trends and complaints.
+The final dataset (`final_features.csv`) contains 10,000 customers and 61 columns. It combines the original Kaggle customer data with generated transaction, app usage and complaint data. The merged dataset contains 46 columns, including the 12 original Kaggle columns. Feature engineering adds 10 derived features, four RFM analysis columns and one train/test split column. For classification, we remove the customer ID, churn label, split, two date fields and four RFM columns from the input candidates. This leaves 52 features: 10 original Kaggle predictors and 42 added features. The added group includes both synthetic behavior and features derived from Kaggle data. It is not a purely synthetic dataset.
 
-One of the main problems is that the elbow method does not give a clear optimal number of clusters. Some features also have skewed distributions, extreme values and high correlations.
+The churn label is used as the target only for classification. Of the 10,000 customers, 2,037 (20.37%) are labeled as churned. We use a fixed stratified 80/20 split, with 8,000 training customers (1,630 churned, 20.38%) and 2,000 test customers (407 churned, 20.35%). For feature selection, the training set is further divided into 6,000 fitting customers and 2,000 validation customers. Clustering uses all 10,000 customers without the churn label; churn rates are calculated after clustering to describe the groups.
 
-To handle these problems, we:
+## Workflow
 
-- Apply log transformation to skewed features.
-- Clip extreme values at the 1st and 99th percentiles without removing customers.
-- Compare StandardScaler and RobustScaler.
-- Reduce the weights of highly correlated features.
-- Test different values of k from 2 to 12.
+Run the notebooks in order:
 
-We use Silhouette Score, Davies-Bouldin Index, MSE, cluster stability and cluster size to evaluate the results. We also check whether removing the complaint feature changes the customer groups.
+1. [Feature analysis](feature_analysis/analyze_features.ipynb).
+2. [Clustering feature selection](clustering/feature_selection.ipynb).
+3. [Classification feature selection](classification/feature_selection.ipynb).
 
-The selected method is K-Means with log transformation, percentile clipping and StandardScaler.
+The selection notebooks save their feature lists. From the project root, install the requirements and run:
 
-### Results
+```bash
+pip install -r models/requirements.txt
+python models/clustering/main.py
+python models/classification/main.py
+```
 
-- Number of clusters: 2
-- Silhouette Score: 0.2106
-- Davies-Bouldin Index: 1.7575
-- Cluster stability (ARI): 0.9941
+Open each `ablation_study.ipynb` to view the saved results.
 
-The two customer groups are:
+## Detailed documentation
 
-- High engagement: 5,464 customers, with a churn rate of 15.61%.
-- Low engagement: 4,536 customers, with a churn rate of 26.10%.
+- [Feature analysis](feature_analysis/README.md): missing values, distributions, correlations.
+- [Customer segmentation](clustering/README.md): feature selection, elbow method, metrics, PCA, ablation study and customer profiles.
+- [Churn prediction](classification/README.md): feature selection, class imbalance, metrics, PCA and ablation study.
 
-The low Silhouette Score shows that the two groups still overlap. However, the high stability score shows that the grouping is consistent across different samples.
+## Conclusion and limitations
 
-E-Means is implemented but has not been tested because the required FAISS module was unavailable during the experiments.
+The experiments show that feature analysis and preprocessing are important for both clustering and churn prediction. In clustering, the unclear initial elbow motivated a broader evaluation using separation, compactness, stability, minimum cluster share and business profiles. The current K-Means candidate uses 20 selected features and standard scaling with K = 2. It identifies a small low-engagement group with a churn rate of 44.05%, but the uneven group sizes mean further comparison is needed. PCA at 95% can reduce the numerical space while keeping a similar reference Silhouette at K = 3, but it is not clearly better for business interpretation. E-Means results will be added before the final clustering choice.
 
-## 3. Classification
+In classification, the 38-feature XGBoost model gives the highest observed ROC-AUC and AP, while the 17-feature XGBoost model provides similar ROC-AUC with much fewer inputs. PCA reduces the prediction performance in the tested configurations. We therefore keep the filtered and selected original features as the main candidates and use the full feature set as an ablation baseline.
 
-We implement Logistic Regression, Random Forest and XGBoost to predict whether a customer will churn. We also use Random Forest for feature selection and test whether keeping fewer features improves model performance.
+Finally, the behavioral data is generated for an academic exercise rather than collected from real bank customers. Part of the generation process uses the existing churn label to shape behavior. This is an important limit on the interpretation of the prediction scores. The experiments demonstrate the modeling workflow and compare methods under the same simulated conditions. They do not establish how well the models would perform on an independent real banking population. The code, feature lists, notebooks and saved metric files allow the experiments to be checked and repeated.
 
-The main problems are class imbalance, missing values and differences in feature distributions. Only 20.37% of customers belong to the churn class.
-
-We handle these problems using class weights, median imputation, missing value indicators, log transformation, StandardScaler and One-Hot Encoding. Preprocessing and feature selection are fitted on the training set to avoid data leakage.
-
-We compare two feature sets using the same 80/20 train-test split: the original Kaggle features and the merged features with synthetic behavioral data.
-
-### Results
-
-ROC-AUC scores:
-
-| Model | Kaggle | Merged |
-|---|---:|---:|
-| Logistic Regression | 0.7772 | 0.7752 |
-| Random Forest | 0.8534 | 0.8550 |
-| Random Forest with feature selection | 0.8327 | 0.8566 |
-| XGBoost | 0.8715 | 0.8731 |
-
-XGBoost achieves the highest ROC-AUC on the merged dataset:
-
-- Accuracy: 81.10%
-- Precision: 52.41%
-- Recall: 77.40%
-- F1-score: 0.6250
-- ROC-AUC: 0.8731
-- PR-AUC: 0.7197
-
-The synthetic features provide only a small improvement in ROC-AUC. This is reasonable because the synthetic behavior is generated from existing customer information and does not represent real observed transactions.
-
-## 4. How to run
-
-Run clustering/main.py for customer segmentation and classification/main.py for churn prediction. Both scripts display their results and charts automatically.
-
-All evaluation results and customer segment profiles are stored in results.json.
+The results come from the saved V3 experiments and the earlier GitHub results (branch `main`, commit `c27d084f15de920a334a08d6f7cb7f8708388958`). No models were retrained for this documentation update.
