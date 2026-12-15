@@ -1,11 +1,18 @@
 # Data Engineering
 
-**Owner:** Sơn
+This part generates customer behavior, cleans the detailed tables, combines them with the Kaggle data and checks data quality.
 
-- Generate realistic synthetic transaction and behavioral data.
-- Integrate synthetic data with the required Kaggle dataset.
-- Handle missing values, duplicates, inconsistencies and outliers.
-- Document data generation assumptions and cleaning decisions.
-- Create a complete data dictionary.
+- `generate_synthetic.py`: generates raw customer profile, monthly behavior and complaint records.
+- `cleaning_utils.py`: shared cleaning and aggregation functions.
+- `clean_and_merge.py`: creates cleaned tables and `data/final/final_merged.csv`.
+- `validate_data.py`: checks data rules, realism and predictive signals.
 
-**Output:** Cleaned and integrated dataset, data dictionary.
+Run from the project root:
+
+```bash
+python data_engineering/generate_synthetic.py
+python data_engineering/clean_and_merge.py
+python data_engineering/validate_data.py
+```
+
+The generated CSV files are already included. See [Data](../data/README.md).
