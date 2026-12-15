@@ -11,7 +11,9 @@ def evaluate(data, centroids, labels):
             'min_cluster_share': np.bincount(labels, minlength=len(centroids)).min() / len(labels)}
 
 
-def find_best_k(data, train, min_k=2, max_k=12, reference=None):
+def find_best_k(data, train, min_k=2, max_k=12, reference=None, checkpoint_dir=None, checkpoint_base=None):
+    from checkpoint_utils import load_checkpoint, save_checkpoint
+
     result = []
     rng = np.random.default_rng(42)
     samples = []
@@ -20,6 +22,14 @@ def find_best_k(data, train, min_k=2, max_k=12, reference=None):
         samples.append(sample)
 
     for k in range(min_k, max_k + 1):
+        path = None
+        if checkpoint_dir is not None:
+            path = checkpoint_dir / f'k_{k:02d}.joblib'
+            if path.exists():
+                result.append(load_checkpoint(path)['metrics'])
+                print('Resumed:', path, flush=True)
+                continue
+
         centroids, labels = train(data, k)
         metrics = evaluate(data, centroids, labels)
 
@@ -34,6 +44,10 @@ def find_best_k(data, train, min_k=2, max_k=12, reference=None):
             stability.append(adjusted_rand_score(labels, predicted))
 
         metrics.update({'stability': np.mean(stability), 'k': k})
+        if path is not None:
+            checkpoint = dict(checkpoint_base)
+            checkpoint.update(centroids=centroids, labels=labels, metrics=metrics)
+            save_checkpoint(path, checkpoint)
         result.append(metrics)
 
     result = pd.DataFrame(result)
