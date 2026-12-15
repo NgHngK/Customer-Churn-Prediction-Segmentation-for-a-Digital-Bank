@@ -1,8 +1,5 @@
 # Model Development
 
-**Previous run:** Numerical findings below are from the earlier V3 run. Generated output files have been removed. Run the notebooks and scripts to obtain fresh results.
-
-
 ## Modeling objectives and data preparation
 
 This project has two main modeling tasks. The first task is customer segmentation, which uses clustering to find groups of customers with similar banking behavior. The second task is churn prediction, which uses classification to identify customers who may leave the bank. The two tasks have different goals, so they do not need to use the same set of input features. We use K-Means and plan to compare it with E-Means for segmentation. For churn prediction, we compare Logistic Regression, Random Forest and XGBoost.
