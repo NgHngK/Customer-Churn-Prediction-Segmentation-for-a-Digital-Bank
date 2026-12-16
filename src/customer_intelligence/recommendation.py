@@ -15,19 +15,19 @@ PERSONA_STRATEGIES = {
         channel="In-app personalised offers; RM call for P1",
         kpi="Churn rate, products per customer, CSAT, transactions vs. previous quarter",
     ),
-    "Engaged Digital Users": dict(
-        objective="Keep active app users and turn engagement into deposits and products",
-        strategy="Deepen relationship: savings goals, salary switch, second product; fix risk drivers (age 41-60, Germany) with life-stage offers",
-        offer="Savings rate bonus, salary-switch bonus, premium tier trial for high balances",
-        channel="In-app personalised offers; RM call for high-CLV P1",
-        kpi="Balance growth, products per customer, churn rate",
+    "Engaged Core Customers": dict(
+        objective="Protect the active, multi-product customers who hold most of the value",
+        strategy="Loyalty benefits that grow with balance and products; fast complaint resolution; personal contact as soon as risk rises",
+        offer="Loyalty tier, preferential savings rate, fee-free premium features",
+        channel="In-app personalised offers; RM call for P1",
+        kpi="Churn rate, balance retained, CSAT",
     ),
-    "Disengaged Low-activity Users": dict(
-        objective="Re-activate customers whose app use and transactions have dropped",
-        strategy="Re-engagement journey triggered by falling logins/transactions, service recovery for complainers, exit survey",
-        offer="Time-limited cashback on next card spend, fee refund, reactivation bonus",
-        channel="Email + SMS + push; outbound call for high-CLV P1",
-        kpi="Re-activation rate, logins and transactions per month, churn rate",
+    "Light-use Customers": dict(
+        objective="Deepen the relationship of customers with few products and low usage",
+        strategy="Second-product journey (savings account or card), salary transfer, usage nudges; service recovery for complainers",
+        offer="Bundled second product, salary-transfer bonus, cashback on card spend",
+        channel="In-app and email; RM call only for P1",
+        kpi="Products per customer, transactions per month, churn rate",
     ),
     "App-only Browsers": dict(
         objective="Convert app visits into transactions",

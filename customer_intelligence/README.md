@@ -8,28 +8,30 @@
 - Identify high-priority customers.
 - Recommend targeted retention strategies for each segment.
 
-**Output:** Customer intelligence dataset, segment profiles and business recommendations.
+**Output:** Customer intelligence datasets, segment profiles and business recommendations.
+
+## Reports
+
+- [latex/customer_intelligence.tex](latex/customer_intelligence.tex): section for the project report, covering both datasets.
+- [report.md](report.md): working summary of the same results.
 
 ## How to run
 
 ```bash
-python -m src.customer_intelligence.pipeline    # data/final/final_features.csv -> dataset and tables
-python -m src.customer_intelligence.visualize   # -> customer_intelligence/result/merged/
-
-# LaTeX section (customer_intelligence/latex/customer_intelligence.tex)
-python -m src.customer_intelligence.robustness      # sensitivity and targeting comparison
-python -m src.customer_intelligence.report_figures  # -> customer_intelligence/latex/figures/
+python -m src.customer_intelligence.pipeline                     # final dataset: data/final/final_features.csv
+python -m src.customer_intelligence.pipeline --data synthetic    # data/raw_synthetic/customer_master_clean.csv
+python -m src.customer_intelligence.visualize                    # -> result/merged/
+python -m src.customer_intelligence.visualize --data synthetic   # -> result/synthetic/
+python -m src.customer_intelligence.robustness                   # sensitivity and targeting, both datasets
+python -m src.customer_intelligence.report_figures               # -> latex/figures/
 ```
 
-Results are written up in [report.md](report.md). [report_synthetic.md](report_synthetic.md) and
-`result/synthetic/` are archived results on an earlier dataset and can no longer be re-run.
+The final dataset is called `merged` in the code. Per-customer results are written to
+`data/processed/customer_intelligence_merged.csv` and `customer_intelligence_synthetic.csv`.
 
-Segments and churn probabilities come from the Model team's code (`models/clustering`,
-`models/classification`), imported by `src/customer_intelligence/models_bridge.py`. The
-configurations are the ones selected in `results_clustering.json` and
-`results_classification.json`. The `churn` label is used only to train the classifier and
-is dropped before any analysis.
+Segments and churn probabilities come from the Model team's code and selected configurations
+(`models/clustering`, `models/classification`), re-fitted on each dataset. The `churn` label is
+used to train the classifier and to evaluate targeting in `robustness.py`, not to build segments,
+CLV or priorities.
 
-`eda_customer_intelligence.ipynb` walks through the charts question by question: what the
-segments are, why the personas are named as they are, the KPIs, persona × KPI, and the
-churn factors within each segment.
+`eda_customer_intelligence.ipynb` walks through the charts for the final dataset.

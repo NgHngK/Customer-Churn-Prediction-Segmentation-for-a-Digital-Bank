@@ -23,9 +23,9 @@ def _persona(row: pd.Series, overall: pd.Series) -> str:
         return "Mainstream Active Customers"
     logins, tx = row[activity] >= overall[activity]
     if logins and tx:
-        return "Engaged Digital Users"
+        return "Engaged Core Customers"
     if not logins and not tx:
-        return "Disengaged Low-activity Users"
+        return "Light-use Customers"
     return "App-only Browsers" if logins else "Offline Transactors"
 
 

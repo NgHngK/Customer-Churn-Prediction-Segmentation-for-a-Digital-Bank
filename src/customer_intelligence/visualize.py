@@ -8,6 +8,7 @@ from matplotlib.ticker import FuncFormatter, PercentFormatter
 from sklearn.decomposition import PCA
 
 from src.customer_intelligence import config, models_bridge
+from src.customer_intelligence.data_sources import add_model_features
 from src.customer_intelligence.prioritization import PRIORITY_MATRIX
 
 FIGURE_ROOT = config.OUTPUT_ROOT.parent / "result"
@@ -17,9 +18,9 @@ TEXT, TEXT_2, GRID = "#191919", "#666666", "#e5e5e5"
 PERSONA_COLORS = {  # categorical slots in fixed order, follow the persona
     "Mainstream Active Customers": "#257de0",
     "Dormant Customers": "#f47230",
-    "Engaged Digital Users": "#6a4ce2",
-    "Disengaged Low-activity Users": "#c2417c",
-    "App-only Browsers": "#00b894",
+    "Engaged Core Customers": "#257de0",
+    "Light-use Customers": "#00b894",
+    "App-only Browsers": "#6a4ce2",
     "Offline Transactors": "#f2a600",
 }
 PRIORITIES = ["P1 - Save now", "P2 - Save efficiently", "P3 - Nurture", "P4 - Low touch"]
@@ -93,7 +94,7 @@ def load(source: str = config.DEFAULT_SOURCE) -> CIData:
             f"`python -m src.customer_intelligence.pipeline --data {source}` first")
     df = pd.read_csv(src["dataset"], dtype={"customer_id": str})
 
-    raw = pd.read_csv(src["input"]).drop(columns="churn")
+    raw = add_model_features(pd.read_csv(src["input"]).drop(columns="churn"))
     raw["customer_id"] = raw["customer_id"].astype(str)
     names = models_bridge.selected_clustering()["features"]
     processed = models_bridge.clustering_matrix(raw)
@@ -490,11 +491,14 @@ def churn_drivers(d: CIData):
         "Complaint satisfaction (avg CSAT)": pd.cut(
             df["avg_csat_score"], [0, 2, 3, 4, 5], labels=["≤2", "2–3", "3–4", "4–5"]
         ).cat.add_categories("No rating").fillna("No rating"),
-        "RFM group": df["rfm_segment"].replace({
-            "High value, cooling": "High value,\ncooling", "Recent, low value": "Recent,\nlow value",
-            "Champions": "Cham-\npions", "Hibernating": "Hiber-\nnating"}),
     }
+    if "rfm_segment" in df:  # only in final_features.csv
+        factors["RFM group"] = df["rfm_segment"].replace({
+            "High value, cooling": "High value,\ncooling", "Recent, low value": "Recent,\nlow value",
+            "Champions": "Cham-\npions", "Hibernating": "Hiber-\nnating"})
     fig, axes = plt.subplots(2, 4, figsize=(18, 7))
+    for ax in axes.flat[len(factors):]:
+        ax.axis("off")
     for ax, (title, key) in zip(axes.flat, factors.items()):
         grouped = df.groupby([key, "persona"], observed=True)["churn_probability"]
         g = grouped.mean().where(grouped.size() >= 30).unstack()  # hide tiny groups

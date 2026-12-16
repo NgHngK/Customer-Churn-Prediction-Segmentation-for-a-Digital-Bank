@@ -2,6 +2,7 @@ import contextlib
 import copy
 import numpy as np
 import pandas as pd
+from sklearn.metrics import roc_auc_score
 from src.customer_intelligence import config
 from src.customer_intelligence.clv import add_clv
 from src.customer_intelligence.kpi import add_retention_economics
@@ -12,11 +13,13 @@ SHARES = (0.05, 0.10, 0.20, 0.30)
 N_BOOT = 1000
 
 
-def load() -> pd.DataFrame:
-    src = config.SOURCES[config.DEFAULT_SOURCE]
+def load(source: str) -> pd.DataFrame:
+    src = config.SOURCES[source]
     df = pd.read_csv(src["dataset"])
     label = pd.read_csv(src["input"], usecols=["customer_id", "churn"])
-    return df.merge(label, on="customer_id", validate="one_to_one")
+    df = df.merge(label, on="customer_id", validate="one_to_one")
+    df.attrs["periods_per_year"] = src["periods_per_year"]
+    return df
 
 
 @contextlib.contextmanager
@@ -41,7 +44,7 @@ def scale_actions(save: float = 1.0, cost: float = 1.0) -> dict:
 
 
 def evaluate(df: pd.DataFrame) -> pd.DataFrame:
-    out = add_clv(df, config.SOURCES[config.DEFAULT_SOURCE]["periods_per_year"])
+    out = add_clv(df, df.attrs["periods_per_year"])
     return flag_high_priority(add_retention_economics(add_priority(out)))
 
 
@@ -80,12 +83,13 @@ def sensitivity(df: pd.DataFrame) -> pd.DataFrame:
 
 def rankings(df: pd.DataFrame) -> dict:
     """Score per strategy (higher = contacted first)."""
+    riskiest = df.groupby("persona")["churn_probability"].mean().idxmax()
     noise = np.random.default_rng(config.RANDOM_STATE).random(len(df))
     return {
         "Churn x CLV": df["expected_value_loss"].to_numpy(),
         "Churn only": df["churn_probability"].to_numpy(),
         "CLV only": df["clv_potential"].to_numpy(),
-        "Segment only": (df["persona"] == "Dormant Customers").to_numpy() + noise,
+        "Segment only": (df["persona"] == riskiest).to_numpy() + noise,
     }
 
 
@@ -111,20 +115,29 @@ def targeting(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def main() -> None:
-    df = load()
-    OUT.mkdir(parents=True, exist_ok=True)
-    pd.set_option("display.width", 200)
-    pd.set_option("display.max_columns", 20)
+def run(source: str) -> None:
+    df = load(source)
+    out = OUT / source
+    out.mkdir(parents=True, exist_ok=True)
+    print(f"\n===== {source} =====")
     for name, table in (("sensitivity", sensitivity(df)), ("targeting", targeting(df))):
-        table.to_csv(OUT / f"{name}.csv", index=False)
+        table.to_csv(out / f"{name}.csv", index=False)
         print(f"\n{name}\n{table.round(3).to_string(index=False)}")
     hp = df[df["is_high_priority"]]
-    print(f"\nBreak-even save-rate multiplier: {hp['retention_cost'].sum() / hp['expected_value_saved'].sum():.3f}")
+    value = df["churn"] * df["clv_potential"]
+    print(f"\nROC-AUC of the out-of-fold scores: {roc_auc_score(df['churn'], df['churn_probability']):.3f}; "
+          f"mean score {df['churn_probability'].mean():.1%}, observed churn {df['churn'].mean():.1%}")
+    print(f"Break-even save-rate multiplier: {hp['retention_cost'].sum() / hp['expected_value_saved'].sum():.3f}")
     print(f"High-priority list: {len(hp) / len(df):.1%} of customers, observed churn {hp['churn'].mean():.1%}, "
           f"rest {df.loc[~df['is_high_priority'], 'churn'].mean():.1%}, "
-          f"churners captured {hp['churn'].sum() / df['churn'].sum():.1%}, value captured "
-          f"{(hp['churn'] * hp['clv_potential']).sum() / (df['churn'] * df['clv_potential']).sum():.1%}")
+          f"value captured {value[df['is_high_priority']].sum() / value.sum():.1%}")
+
+
+def main() -> None:
+    pd.set_option("display.width", 200)
+    pd.set_option("display.max_columns", 20)
+    for source in config.SOURCES:
+        run(source)
 
 
 if __name__ == "__main__":

@@ -16,6 +16,12 @@ SOURCES = {
         output_dir=OUTPUT_ROOT / "merged",
         periods_per_year=1,
     ),
+    "synthetic": dict(
+        input=PROJECT_ROOT / "data" / "raw_synthetic" / "customer_master_clean.csv",
+        dataset=DATA_PATH / "customer_intelligence_synthetic.csv",
+        output_dir=OUTPUT_ROOT / "synthetic",
+        periods_per_year=4,   # next-quarter churn label
+    ),
 }
 DEFAULT_SOURCE = "merged"
 
