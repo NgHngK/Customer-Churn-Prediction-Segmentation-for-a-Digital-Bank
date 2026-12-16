@@ -1,23 +1,16 @@
-import importlib.util
 import json
-from types import ModuleType
 
 import numpy as np
 import pandas as pd
-from sklearn.model_selection import StratifiedKFold
+from sklearn.model_selection import train_test_split
+from sklearn.utils.class_weight import compute_sample_weight
 from threadpoolctl import threadpool_limits
 
+from models.classification.model import models
+from models.classification.preprocessing import preprocess as preprocess_classification
+from models.clustering.model import train_emeans, train_kmeans
+from models.clustering.preprocessing import preprocess as preprocess_clustering
 from src.customer_intelligence import config
-
-CLUSTERING_DIR = config.MODELS_DIR / "clustering"
-CLASSIFICATION_DIR = config.MODELS_DIR / "classification"
-
-
-def _load(name: str, path) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def _read_json(path):
@@ -49,33 +42,42 @@ def selected_classifier() -> dict:
 def clustering_matrix(df: pd.DataFrame) -> np.ndarray:
     """The matrix the selected clustering is trained on."""
     sel = selected_clustering()
-    pre = _load("ci_clustering_preprocessing", CLUSTERING_DIR / "preprocessing.py")
-    return pre.preprocess(df, sel["features"], sel["method"])
+    return preprocess_clustering(df, sel["features"], sel["method"])
 
 
 def cluster(df: pd.DataFrame) -> np.ndarray:
-    """Cluster label per customer."""
+    """Cluster label per customer, trained as in models/clustering/main.py."""
     sel = selected_clustering()
-    model = _load("ci_clustering_model", CLUSTERING_DIR / "model.py")
-    train = model.train_kmeans if sel["model"] == "K-Means" else model.train_emeans
+    train = train_kmeans if sel["model"] == "K-Means" else train_emeans
     with threadpool_limits(limits=2):
         _, labels = train(clustering_matrix(df), sel["k"])
     return np.asarray(labels)
 
 
-def predict_churn(df: pd.DataFrame) -> pd.Series:
-    """Out-of-fold churn probability for every customer."""
-    sel = selected_classifier()
-    pre = _load("ci_classification_preprocessing", CLASSIFICATION_DIR / "preprocessing.py")
-    model = _load("ci_classification_model", CLASSIFICATION_DIR / "model.py")
+def add_split(df: pd.DataFrame) -> pd.DataFrame:
+    """Same 80/20 stratified split as final_features.csv, for tables without one."""
+    if "split" in df:
+        return df
+    _, test = train_test_split(df.index, test_size=0.2, random_state=config.RANDOM_STATE, stratify=df["churn"])
+    return df.assign(split=np.where(df.index.isin(test), "test", "train"))
 
-    X = df[sel["features"]]
-    y = df["churn"].astype(int)
-    proba = np.zeros(len(df))
-    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=config.RANDOM_STATE)
-    for train_idx, test_idx in cv.split(X, y):
-        X_train, X_test, _ = pre.preprocess(X.iloc[train_idx], X.iloc[test_idx])
-        clf = model.models()[sel["model"]]
-        clf.fit(X_train, y.iloc[train_idx])
-        proba[test_idx] = clf.predict_proba(X_test)[:, 1]
-    return pd.Series(proba, index=df.index)
+
+def churn_scores(df: pd.DataFrame) -> np.ndarray:
+    """Model output per customer, trained as in models/classification/main.py."""
+    sel = selected_classifier()
+    train = df[df["split"] == "train"]
+    X_train, X_all, _ = preprocess_classification(train[sel["features"]], df[sel["features"]])
+    weights = compute_sample_weight("balanced", train["churn"])
+    with threadpool_limits(limits=2):
+        clf = models()[sel["model"]]
+        clf.fit(X_train, train["churn"], sample_weight=weights)
+    return clf.predict_proba(X_all)[:, 1].astype(float)
+
+
+def to_probability(scores: np.ndarray, train_churn_rate: float) -> np.ndarray:
+    """Undo the balanced class weights, which make the model see 50% churn.
+
+    Keeps the ranking; CLV and value loss need the real churn level.
+    """
+    churn = scores * train_churn_rate
+    return churn / (churn + (1 - scores) * (1 - train_churn_rate))

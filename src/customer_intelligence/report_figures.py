@@ -90,7 +90,7 @@ def risk_value(data: dict):
 def targeting_curves():
     fig, axes = plt.subplots(1, 2, figsize=(7.2, 3.1), sharey=True)
     for ax, letter, source in zip(axes, "ab", DATASETS):
-        df = robustness.load(source)
+        df = robustness.unseen(robustness.load(source))
         table = pd.read_csv(robustness.OUT / source / "targeting.csv")
         value = (df["churn"] * df["clv_potential"]).to_numpy()
         share = np.arange(1, len(df) + 1) / len(df)

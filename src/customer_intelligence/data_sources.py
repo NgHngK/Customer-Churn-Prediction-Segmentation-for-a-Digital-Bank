@@ -31,10 +31,12 @@ def load_customers(source: str = config.DEFAULT_SOURCE) -> pd.DataFrame:
     if df["customer_id"].duplicated().any():
         raise ValueError(f"{path.name} has duplicate customer ids")
 
-    df = add_model_features(df)
+    df = models_bridge.add_split(add_model_features(df))
 
     df["segment_id"] = models_bridge.cluster(df)
-    df["churn_probability"] = models_bridge.predict_churn(df)
+    df["churn_score"] = models_bridge.churn_scores(df)
+    train_churn_rate = df.loc[df["split"] == "train", "churn"].mean()
+    df["churn_probability"] = models_bridge.to_probability(df["churn_score"], train_churn_rate)
 
     df["customer_id"] = df["customer_id"].astype(str)
-    return df.drop(columns=["churn", "split"], errors="ignore")
+    return df.drop(columns="churn")

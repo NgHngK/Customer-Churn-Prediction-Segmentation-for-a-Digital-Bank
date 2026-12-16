@@ -29,9 +29,10 @@ python -m src.customer_intelligence.report_figures               # -> latex/figu
 The final dataset is called `merged` in the code. Per-customer results are written to
 `data/processed/customer_intelligence_merged.csv` and `customer_intelligence_synthetic.csv`.
 
-Segments and churn probabilities come from the Model team's code and selected configurations
-(`models/clustering`, `models/classification`), re-fitted on each dataset. The `churn` label is
-used to train the classifier and to evaluate targeting in `robustness.py`, not to build segments,
-CLV or priorities.
+`models_bridge.py` imports the preprocessing and training functions from `models/clustering` and
+`models/classification`, and uses the configurations selected there. The classifier is trained as in
+`models/classification/main.py` (80% split, balanced class weights). `churn_score` is the raw model
+output; `churn_probability` reverses the effect of the class weights, because CLV needs the real
+churn level. The `churn` label is otherwise used only in `robustness.py`, on the test split.
 
 `eda_customer_intelligence.ipynb` walks through the charts for the final dataset.

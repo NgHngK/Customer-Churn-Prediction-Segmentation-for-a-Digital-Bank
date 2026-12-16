@@ -14,7 +14,7 @@ DATASET_COLUMNS = [
     "active_member", "preferred_channel", "tx_amount_12m",
     "avg_monthly_tx_2025", "avg_monthly_logins_2025", "mobile_tx_share",
     "recency_days", "complaints_12m", "is_dormant", "rfm_segment",
-    "segment_id", "persona", "churn_probability",
+    "split", "segment_id", "persona", "churn_score", "churn_probability",
     "risk_tier", "annual_margin", "annual_retention", "clv", "clv_potential",
     "value_tier", "expected_value_loss", "priority", "retention_cost",
     "assumed_save_rate", "expected_value_saved", "expected_net_benefit",

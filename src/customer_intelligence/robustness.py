@@ -2,7 +2,7 @@ import contextlib
 import copy
 import numpy as np
 import pandas as pd
-from sklearn.metrics import roc_auc_score
+from models.classification.evaluation import evaluate as evaluate_classifier
 from src.customer_intelligence import config
 from src.customer_intelligence.clv import add_clv
 from src.customer_intelligence.kpi import add_retention_economics
@@ -81,6 +81,20 @@ def sensitivity(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def unseen(df: pd.DataFrame) -> pd.DataFrame:
+    """Test customers only: the classifier was trained on the others."""
+    return df[df["split"] == "test"].reset_index(drop=True)
+
+
+class SavedScores:
+    """Lets models/classification/evaluation.py score the saved model output."""
+    def predict(self, scores):
+        return (scores > 0.5).astype(int)
+
+    def predict_proba(self, scores):
+        return np.column_stack([1 - scores, scores])
+
+
 def rankings(df: pd.DataFrame) -> dict:
     """Score per strategy (higher = contacted first)."""
     riskiest = df.groupby("persona")["churn_probability"].mean().idxmax()
@@ -120,17 +134,21 @@ def run(source: str) -> None:
     out = OUT / source
     out.mkdir(parents=True, exist_ok=True)
     print(f"\n===== {source} =====")
-    for name, table in (("sensitivity", sensitivity(df)), ("targeting", targeting(df))):
+    for name, table in (("sensitivity", sensitivity(df)), ("targeting", targeting(unseen(df)))):
         table.to_csv(out / f"{name}.csv", index=False)
         print(f"\n{name}\n{table.round(3).to_string(index=False)}")
+    test = unseen(df)
+    metrics = evaluate_classifier(SavedScores(), test["churn_score"].to_numpy(), test["churn"])
+    print("\nClassifier on the test split:", {k: round(v, 4) for k, v in metrics.items()})
+    for name, part in (("train", df[df["split"] == "train"]), ("test", test)):
+        hp = part["is_high_priority"]
+        value = part["churn"] * part["clv_potential"]
+        print(f"{name}: mean score {part['churn_score'].mean():.1%}, mean probability {part['churn_probability'].mean():.1%}, "
+              f"observed churn {part['churn'].mean():.1%} | high priority: {hp.sum()} customers, "
+              f"predicted {part.loc[hp, 'churn_probability'].mean():.1%}, observed {part.loc[hp, 'churn'].mean():.1%}, "
+              f"others {part.loc[~hp, 'churn'].mean():.1%}, value captured {value[hp].sum() / value.sum():.1%}")
     hp = df[df["is_high_priority"]]
-    value = df["churn"] * df["clv_potential"]
-    print(f"\nROC-AUC of the out-of-fold scores: {roc_auc_score(df['churn'], df['churn_probability']):.3f}; "
-          f"mean score {df['churn_probability'].mean():.1%}, observed churn {df['churn'].mean():.1%}")
     print(f"Break-even save-rate multiplier: {hp['retention_cost'].sum() / hp['expected_value_saved'].sum():.3f}")
-    print(f"High-priority list: {len(hp) / len(df):.1%} of customers, observed churn {hp['churn'].mean():.1%}, "
-          f"rest {df.loc[~df['is_high_priority'], 'churn'].mean():.1%}, "
-          f"value captured {value[df['is_high_priority']].sum() / value.sum():.1%}")
 
 
 def main() -> None:
