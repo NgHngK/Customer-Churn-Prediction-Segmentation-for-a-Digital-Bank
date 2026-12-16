@@ -1,72 +1,103 @@
 from pathlib import Path
+import json
 import sys
 
 import pandas as pd
-from sklearn.model_selection import train_test_split
+from sklearn.decomposition import PCA
 from sklearn.utils.class_weight import compute_sample_weight
+from threadpoolctl import threadpool_limits
 
-from preprocessing import preprocess, base_features, behavior_features
-from model import models, train_selected
+from preprocessing import preprocess
+from model import models
 from evaluation import evaluate
 from visualization import visualize
 
-
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.append(str(ROOT / "models"))
+HERE = Path(__file__).resolve().parent
 
-from results import save_results
+sys.path.insert(0, str(HERE.parent))
+from checkpoint_utils import run_directory, save_checkpoint, load_checkpoint, save_best, slug
+
+EXPERIMENTS = [
+    ('Kaggle', 'Kaggle', None),
+    ('Synthetic', 'Synthetic', None),
+    ('Merged', 'Merged', None),
+    ('Merged PCA 90%', 'Merged', .90),
+    ('Merged PCA 95%', 'Merged', .95),
+    ('Filtered', 'Filtered', None),
+    ('Selected', 'Selected', None),
+    ('Selected PCA 90%', 'Selected', .90),
+]
+
+
+def run_experiment(train, test, columns, label, target, folder):
+    X_train, X_test, names, state = preprocess(train[columns], test[columns], return_state=True)
+    pca = None
+    variance = 1.0
+
+    if target is not None:
+        pca = PCA(n_components=target, svd_solver='full')
+        X_train = pca.fit_transform(X_train)
+        X_test = pca.transform(X_test)
+        variance = pca.explained_variance_ratio_.sum()
+
+    y_train = train['churn']
+    y_test = test['churn']
+    weights = compute_sample_weight('balanced', y_train)
+
+    rows = []
+
+    for name, model in models().items():
+        path = folder / slug(label) / (slug(name) + '.joblib')
+        if path.exists():
+            rows.append(load_checkpoint(path)['metrics'])
+            print('Resumed:', label, name, flush=True)
+            continue
+
+        model.fit(X_train, y_train, sample_weight=weights)
+
+        metrics = evaluate(model, X_test, y_test)
+        metrics['dataset'] = label
+        metrics['model'] = name
+        metrics['features'] = len(columns)
+        metrics['encoded_features'] = len(names)
+        metrics['input_dimensions'] = X_train.shape[1]
+        metrics['pca_target'] = target
+        metrics['variance_retained'] = variance
+        checkpoint = {'task': 'classification', 'model': model, 'features': columns,
+                      'preprocessing': state, 'pca': pca, 'metrics': metrics,
+                      'encoded_feature_names': names}
+        save_checkpoint(path, checkpoint)
+        rows.append(metrics)
+
+    print(label, 'dimensions:', X_train.shape[1], flush=True)
+    return rows
 
 
 def main():
-    data_path = ROOT / 'data/final_data/customer_master_merged.csv'
-    df = pd.read_csv(data_path)
+    dataset = ROOT / 'data/final/final_features.csv'
+    folder = run_directory(HERE, dataset)
+    df = pd.read_csv(dataset)
+    sets = json.loads((HERE / 'selected_features.json').read_text())
 
-    y = df['churn'].astype(int)
+    train = df[df['split'] == 'train']
+    test = df[df['split'] == 'test']
 
-    train_idx, test_idx = train_test_split(df.index, test_size=.2, random_state=42, stratify=y)
-    y_train, y_test = y.loc[train_idx], y.loc[test_idx]
+    rows = []
 
-    sample_weights = compute_sample_weight(class_weight='balanced', y=y_train)
+    with threadpool_limits(limits=2):
+        for label, source, target in EXPERIMENTS:
+            rows.extend(run_experiment(train, test, sets[source], label, target, folder))
 
-    print('Train:', len(train_idx), 'Test:', len(test_idx))
-    print(y_train.value_counts())
-
-    results = []
-    importances = {}
-
-    # Dùng cùng train-test split để so sánh Kaggle và merged
-    for dataset, columns in [('Kaggle', base_features), ('Merged', base_features + behavior_features)]:
-        X = df[columns].copy()
-
-        if 'recency_days' in X:
-            X['recency_days'] = X['recency_days'].fillna(df['active_months_2025'] * 31)
-
-        X_train, X_test, feature_names = preprocess(X.loc[train_idx], X.loc[test_idx])
-
-        for name, model in models().items():
-            model.fit(X_train, y_train, sample_weight=sample_weights)
-
-            metrics = {'dataset': dataset, 'model': name}
-            metrics.update(evaluate(model, X_test, y_test))
-            results.append(metrics)
-
-            if name == 'Random Forest':
-                importances[dataset] = pd.Series(model.feature_importances_, index=feature_names).sort_values(ascending=False)
-                selected_model, selector = train_selected(model, X_train, y_train, sample_weights)
-
-                X_test_selected = selector.transform(X_test)
-                metrics = {'dataset': dataset, 'model': 'Random Forest selected'}
-                metrics.update(evaluate(selected_model, X_test_selected, y_test))
-                results.append(metrics)
-
-    results = pd.DataFrame(results)
-
-    save_results('classification', results.to_dict('records'))
+    results = pd.DataFrame(rows)
+    results.to_json(HERE / 'results_classification.json', orient='records', indent=2)
     print(results.round(4).to_string(index=False))
 
-    # Chưa chọn model cuối cùng trên test set
-    visualize(importances)
+    best = results.sort_values(['roc_auc', 'pr_auc'], ascending=False).iloc[0]
+    path = folder / slug(best['dataset']) / (slug(best['model']) + '.joblib')
+    save_best(HERE, folder, path, load_checkpoint(path))
 
+    visualize(results, HERE / 'classification_metrics.png')
     return results
 
 

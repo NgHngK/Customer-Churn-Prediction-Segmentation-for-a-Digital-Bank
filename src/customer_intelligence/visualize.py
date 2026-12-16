@@ -1,15 +1,3 @@
-"""EDA charts for the Customer Intelligence results.
-
-Each function answers one question and returns a matplotlib Figure. They read
-the pipeline's saved outputs (no model is retrained), so run the pipeline first.
-
-    python -m src.customer_intelligence.visualize                   # merged
-    python -m src.customer_intelligence.visualize --data synthetic  # processed
-
-PNG files are written to customer_intelligence/result/<source>/.
-The notebook customer_intelligence/eda_customer_intelligence.ipynb walks
-through the same charts with explanations.
-"""
 import argparse
 from dataclasses import dataclass
 
@@ -20,7 +8,6 @@ from matplotlib.ticker import FuncFormatter, PercentFormatter
 from sklearn.decomposition import PCA
 
 from src.customer_intelligence import config, models_bridge
-from src.customer_intelligence.data_sources import _add_model_features
 from src.customer_intelligence.prioritization import PRIORITY_MATRIX
 
 FIGURE_ROOT = config.OUTPUT_ROOT.parent / "result"
@@ -28,8 +15,10 @@ FIGURE_ROOT = config.OUTPUT_ROOT.parent / "result"
 # ------------------------------------------------------------------ style
 TEXT, TEXT_2, GRID = "#191919", "#666666", "#e5e5e5"
 PERSONA_COLORS = {  # categorical slots in fixed order, follow the persona
-    "Engaged Digital Users": "#257de0",
-    "Disengaged Low-activity Users": "#f47230",
+    "Mainstream Active Customers": "#257de0",
+    "Dormant Customers": "#f47230",
+    "Engaged Digital Users": "#6a4ce2",
+    "Disengaged Low-activity Users": "#c2417c",
     "App-only Browsers": "#00b894",
     "Offline Transactors": "#f2a600",
 }
@@ -37,7 +26,7 @@ PRIORITIES = ["P1 - Save now", "P2 - Save efficiently", "P3 - Nurture", "P4 - Lo
 PRIORITY_COLORS = dict(zip(PRIORITIES, ["#0e3d7e", "#1b64be", "#338ced", "#84b9f3"]))
 TIERS = ["High", "Medium", "Low"]
 
-FEATURE_NAMES = {  # clustering features of models/clustering (log_clip)
+FEATURE_NAMES = {  # features selected by models/clustering
     "recency_days": "Recency (days)",
     "avg_monthly_tx_2025": "Transactions / month",
     "avg_monthly_amount_2025": "Transaction value / month",
@@ -45,6 +34,19 @@ FEATURE_NAMES = {  # clustering features of models/clustering (log_clip)
     "mobile_tx_share": "Mobile transaction share",
     "tx_trend_slope_12m": "12-month transaction trend",
     "avg_monthly_complaints": "Complaints / month",
+    "login_trend_slope_12m": "12-month login trend",
+    "failed_tx_rate": "Failed transaction rate",
+    "avg_payment": "Avg transaction value",
+    "tx_cv_12m": "Transaction volatility (CV)",
+    "net_cashflow_12m": "Net cash flow (12 months)",
+    "credit_score": "Credit score",
+    "tenure": "Tenure (years)",
+    "balance": "Balance",
+    "products_number": "Number of products",
+    "credit_card": "Has credit card",
+    "active_member": "Active member",
+    "age": "Age",
+    "balance_to_income": "Balance / income",
 }
 
 plt.rcParams.update({
@@ -79,7 +81,7 @@ class CIData:
 
     def color(self, persona: str) -> str:
         base = persona.rstrip("0123456789 ")
-        return PERSONA_COLORS.get(base, "#6a4ce2")
+        return PERSONA_COLORS.get(base, "#888888")
 
 
 def load(source: str = config.DEFAULT_SOURCE) -> CIData:
@@ -91,12 +93,10 @@ def load(source: str = config.DEFAULT_SOURCE) -> CIData:
             f"`python -m src.customer_intelligence.pipeline --data {source}` first")
     df = pd.read_csv(src["dataset"], dtype={"customer_id": str})
 
-    raw = _add_model_features(pd.read_csv(src["input"]).drop(columns="churn"))
+    raw = pd.read_csv(src["input"]).drop(columns="churn")
     raw["customer_id"] = raw["customer_id"].astype(str)
-    sel = models_bridge.selected_clustering()
-    pre = models_bridge._load("ci_viz_clustering_pre",
-                              models_bridge.CLUSTERING_DIR / "preprocessing.py")
-    processed, names = pre.preprocess(raw, sel["method"], return_features=True)
+    names = models_bridge.selected_clustering()["features"]
+    processed = models_bridge.clustering_matrix(raw)
 
     extra = [c for c in raw.columns if c not in df.columns]
     df = df.merge(raw[["customer_id"] + extra], on="customer_id", how="left",
@@ -132,12 +132,12 @@ def segment_size(d: CIData):
 
 
 def behaviour_zscore(d: CIData):
-    """On which behavioural features does each segment differ from the average? (how the Model team labels segments)"""
+    """On which clustering features does each segment differ from the average?"""
     feats = d.features
     z = (feats.groupby(d.df["persona"]).mean() - feats.mean()) / feats.std()
     z = z.reindex(d.personas)
     order = z.abs().max().sort_values().index
-    fig, ax = plt.subplots(figsize=(8, 4.6))
+    fig, ax = plt.subplots(figsize=(8, 1.6 + 0.36 * len(order)))
     y = np.arange(len(order))
     h = 0.8 / len(z)
     for i, (persona, row) in enumerate(z.iterrows()):
@@ -147,43 +147,44 @@ def behaviour_zscore(d: CIData):
     ax.set_yticks(y, [FEATURE_NAMES.get(c, c) for c in order])
     ax.grid(axis="y", visible=False)
     ax.set_xlabel("Difference from the portfolio average (standard deviations)")
-    ax.set_title("7 clustering features: segment mean vs portfolio mean")
-    ax.legend(loc="upper left", bbox_to_anchor=(0, -0.13), ncol=2)
+    ax.set_title(f"{len(order)} clustering features: segment mean vs portfolio mean")
+    ax.legend(loc="upper left", bbox_to_anchor=(0, -0.08), ncol=2)
     return fig
 
 
 def persona_naming_rule(d: CIData, sample: int = 3000):
-    """Why are the personas named this way? Rule: logins/month and transactions/month vs the average."""
-    df = d.df.sample(min(sample, len(d.df)), random_state=0)
-    mx, my = d.df["avg_monthly_logins_2025"].mean(), d.df["avg_monthly_tx_2025"].mean()
+    """Why are the personas named this way? Rule: dormant share first, then activity vs the average."""
+    # every small segment in full, the large ones sampled, so both are visible
+    df = pd.concat([g.sample(min(sample, len(g)), random_state=0)
+                    for _, g in d.df.groupby("persona")])
+    mx = d.df["avg_monthly_logins_2025"].mean()
+    tol = config.PERSONA_TOLERANCE
     fig, ax = plt.subplots(figsize=(8, 6))
+    ax.axvspan(mx * (1 - tol), mx * (1 + tol), color=GRID, alpha=0.6, lw=0)
     for p in d.personas:
         s = df[df["persona"] == p]
-        ax.scatter(s["avg_monthly_logins_2025"], s["avg_monthly_tx_2025"], s=8,
-                   alpha=0.25, color=d.color(p), lw=0)
-    centres = d.df.groupby("persona")[["avg_monthly_logins_2025", "avg_monthly_tx_2025"]].mean()
-    for p, (cx, cy) in centres.reindex(d.personas).iterrows():
+        ax.scatter(s["avg_monthly_logins_2025"], s["recency_days"], s=8,
+                   alpha=0.3, color=d.color(p), lw=0)
+    g = d.df.groupby("persona")
+    centres = g[["avg_monthly_logins_2025", "recency_days", "is_dormant"]].mean()
+    for p, (cx, cy, dormant) in centres.reindex(d.personas).iterrows():
         ax.scatter(cx, cy, s=180, color=d.color(p), edgecolor="white", lw=2, zorder=5)
-        ax.annotate(f"Centroid: {p}\n({cx:.1f} logins, {cy:.1f} tx / month)", (cx, cy),
-                    xytext=(12, -4), textcoords="offset points", fontsize=9, color=TEXT,
+        ax.annotate(f"Centroid: {p}\n{cx:.1f} logins / month, {cy:.0f} days since last\n"
+                    f"transaction, {dormant:.1%} dormant", (cx, cy),
+                    xytext=(14, 8), textcoords="offset points", fontsize=9, color=TEXT,
                     fontweight="bold", zorder=6)
     ax.axvline(mx, color=TEXT_2, ls="--", lw=1)
-    ax.axhline(my, color=TEXT_2, ls="--", lw=1)
+    ax.axhline(60, color=TEXT_2, ls="--", lw=1)
     xmax = d.df["avg_monthly_logins_2025"].quantile(0.99)
-    ymax = d.df["avg_monthly_tx_2025"].quantile(0.99)
+    ymax = d.df["recency_days"].max() * 1.03
     ax.set_xlim(0, xmax)
-    ax.set_ylim(0, ymax)
-    quad = {(1, 1): "Engaged Digital Users", (0, 0): "Disengaged Low-activity Users",
-            (1, 0): "App-only Browsers", (0, 1): "Offline Transactors"}
-    for (hx, hy), name in quad.items():
-        ax.text(xmax * (0.98 if hx else 0.02), ymax * (0.97 if hy else 0.03), name,
-                ha="right" if hx else "left", va="top" if hy else "bottom",
-                color=TEXT_2, fontsize=9, style="italic")
-    ax.text(mx, ymax, f" avg = {mx:.1f}", color=TEXT_2, fontsize=8, va="top")
-    ax.text(xmax, my, f"avg = {my:.1f} ", color=TEXT_2, fontsize=8, ha="right", va="bottom")
+    ax.set_ylim(-4, ymax)
+    ax.text(mx, ymax, f" avg = {mx:.1f} (band: ±{tol:.0%})", color=TEXT_2, fontsize=8, va="top")
+    ax.text(xmax, 62, "dormant: more than 60 days without a transaction ", color=TEXT_2,
+            fontsize=8, ha="right", va="bottom")
     ax.set_xlabel("App logins / month")
-    ax.set_ylabel("Transactions / month")
-    ax.set_title("Persona naming rule: centroid position vs the average (dashed lines)")
+    ax.set_ylabel("Days since last transaction")
+    ax.set_title("Persona naming rule: mostly dormant, or activity close to the average")
     _legend_personas(ax, d, loc="upper left", bbox_to_anchor=(0, -0.1), ncol=2)
     return fig
 
@@ -252,7 +253,7 @@ def pca_scatter(d: CIData, sample: int = 4000):
     v = xy.explained_variance_ratio_
     ax.set_xlabel(f"PC1 ({v[0]:.0%} of variance)")
     ax.set_ylabel(f"PC2 ({v[1]:.0%} of variance)")
-    ax.set_title("Customers on the first 2 principal components of the 7 clustering features")
+    ax.set_title("Customers on the first 2 principal components of the clustering features")
     _legend_personas(ax, d, loc="upper left", bbox_to_anchor=(0, -0.12), ncol=2)
     return fig
 
@@ -360,12 +361,13 @@ def persona_shares(d: CIData):
         ax.bar(pos, row, width=w * 0.92, color=d.color(p), label=p)
         for xx, v in zip(pos, row):
             ax.text(xx, v, f"{v:.0%}", ha="center", va="bottom", fontsize=8.5)
-    ax.set_xticks(x, shares.columns)
+    ax.set_xticks(x, [" ".join(c.split()[:-2 if "value" in c else -1]) + "\n"
+                      + " ".join(c.split()[-2 if "value" in c else -1:]) for c in shares.columns])
     ax.yaxis.set_major_formatter(PercentFormatter(1))
     ax.set_ylim(0, shares.values.max() * 1.15)
     ax.grid(axis="x", visible=False)
     ax.set_title("Each persona's share of customers, value and risk")
-    ax.legend(loc="upper left", bbox_to_anchor=(0, -0.1), ncol=2)
+    ax.legend(loc="upper left", bbox_to_anchor=(0, -0.15), ncol=2)
     return fig
 
 
@@ -413,21 +415,24 @@ def risk_value_matrix(d: CIData):
 def persona_priority(d: CIData):
     """How many customers of each persona are in each priority level?"""
     ct = pd.crosstab(d.df["persona"], d.df["priority"]).reindex(index=d.personas, columns=PRIORITIES).fillna(0)
+    share = ct.div(ct.sum(axis=1), axis=0)  # shares: segments differ a lot in size
+    labels = [f"{p}\n(n = {int(n):,})" for p, n in ct.sum(axis=1).items()]
     fig, ax = plt.subplots(figsize=(10, 1.6 + 0.6 * len(ct)))
     left = np.zeros(len(ct))
     for pr in PRIORITIES:
-        vals = ct[pr].values
-        ax.barh(ct.index, vals, left=left, color=PRIORITY_COLORS[pr], height=0.55,
+        vals = share[pr].values
+        ax.barh(labels, vals, left=left, color=PRIORITY_COLORS[pr], height=0.6,
                 edgecolor="white", lw=2, label=pr)
-        for y, (l, v) in enumerate(zip(left, vals)):
-            if v > ct.values.sum(axis=1).max() * 0.025:
-                ax.text(l + v / 2, y, f"{int(v):,}", ha="center", va="center", fontsize=9,
+        for y, (l, v, n) in enumerate(zip(left, vals, ct[pr])):
+            if v > 0.03:
+                ax.text(l + v / 2, y, f"{int(n):,}\n{v:.0%}", ha="center", va="center", fontsize=9,
                         color="white" if pr != "P4 - Low touch" else TEXT)
         left += vals
     ax.invert_yaxis()
     ax.grid(axis="y", visible=False)
-    ax.set_xlabel("Customers")
-    ax.set_title("Customers by persona and priority level")
+    ax.xaxis.set_major_formatter(PercentFormatter(1))
+    ax.set_xlabel("Share of the persona's customers")
+    ax.set_title("Priority level mix within each persona")
     ax.legend(loc="upper left", bbox_to_anchor=(0, -0.25), ncol=4)
     return fig
 
@@ -479,12 +484,20 @@ def churn_drivers(d: CIData):
         "Age group": pd.cut(df["age"], [0, 30, 40, 50, 60, 120], labels=["≤30", "31–40", "41–50", "51–60", ">60"]),
         "Number of products": df["products_number"].astype(str),
         "Complaints (12 months)": df["complaints_12m"].clip(upper=3).map({0: "0", 1: "1", 2: "2", 3: "3+"}),
-        "Transaction trend": np.where(df["tx_trend_slope_12m"] < 0, "Declining", "Rising / stable"),
+        "Transaction trend": (df["tx_trend_slope_12m"] < 0).map(
+            {True: "Declining", False: "Rising / stable"}).where(df["tx_trend_slope_12m"].notna()),
         "Gender": df["gender"],
+        "Complaint satisfaction (avg CSAT)": pd.cut(
+            df["avg_csat_score"], [0, 2, 3, 4, 5], labels=["≤2", "2–3", "3–4", "4–5"]
+        ).cat.add_categories("No rating").fillna("No rating"),
+        "RFM group": df["rfm_segment"].replace({
+            "High value, cooling": "High value,\ncooling", "Recent, low value": "Recent,\nlow value",
+            "Champions": "Cham-\npions", "Hibernating": "Hiber-\nnating"}),
     }
-    fig, axes = plt.subplots(2, 3, figsize=(13, 7))
+    fig, axes = plt.subplots(2, 4, figsize=(18, 7))
     for ax, (title, key) in zip(axes.flat, factors.items()):
-        g = df.groupby([key, "persona"], observed=True)["churn_probability"].mean().unstack()
+        grouped = df.groupby([key, "persona"], observed=True)["churn_probability"]
+        g = grouped.mean().where(grouped.size() >= 30).unstack()  # hide tiny groups
         g = g.reindex(columns=d.personas)
         x = np.arange(len(g))
         w = 0.8 / len(d.personas)
@@ -496,7 +509,7 @@ def churn_drivers(d: CIData):
         ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
         ax.grid(axis="x", visible=False)
         ax.set_title(title, fontsize=10)
-    fig.suptitle("Avg predicted churn by factor and persona (black line = whole group)",
+    fig.suptitle("Avg predicted churn by factor and persona (black line = whole group; bars need ≥ 30 customers)",
                  x=0.01, ha="left", fontweight="bold")
     _legend_personas(fig, d, loc="lower center", ncol=len(d.personas), bbox_to_anchor=(0.5, -0.03))
     fig.tight_layout()

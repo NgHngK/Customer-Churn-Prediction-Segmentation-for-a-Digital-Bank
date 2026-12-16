@@ -4,25 +4,17 @@ from src.utils import DATA_PATH, PROJECT_ROOT
 
 # ---------------------------------------------------------------- inputs
 MODELS_DIR: Path = PROJECT_ROOT / "models"
-MODEL_RESULTS_FILE: Path = MODELS_DIR / "results.json"
+CLUSTERING_RESULTS_FILE: Path = MODELS_DIR / "clustering" / "results_clustering.json"
+CLASSIFICATION_RESULTS_FILE: Path = MODELS_DIR / "classification" / "results_classification.json"
+CLASSIFICATION_FEATURES_FILE: Path = MODELS_DIR / "classification" / "selected_features.json"
 OUTPUT_ROOT: Path = PROJECT_ROOT / "customer_intelligence" / "outputs"
 
-# Per data source: input customer table, where outputs go, and how many
-# churn-label periods make one year (the model learns the label's horizon:
-# synthetic label = churn next quarter -> 4; the Kaggle label used by the
-# merged file has no stated horizon, so it is treated as annual churn -> 1).
 SOURCES = {
-    "merged": dict(   # Kaggle customers + synthetic behaviour (what models/ trains on)
-        input=PROJECT_ROOT / "data" / "final_data" / "customer_master_merged.csv",
+    "merged": dict(   
+        input=PROJECT_ROOT / "data" / "final" / "final_features.csv",
         dataset=DATA_PATH / "customer_intelligence_merged.csv",
         output_dir=OUTPUT_ROOT / "merged",
         periods_per_year=1,
-    ),
-    "synthetic": dict(  # fully synthetic customers from Data Engineering
-        input=DATA_PATH / "customer_master_clean.csv",
-        dataset=DATA_PATH / "customer_intelligence.csv",
-        output_dir=OUTPUT_ROOT / "synthetic",
-        periods_per_year=4,
     ),
 }
 DEFAULT_SOURCE = "merged"
@@ -39,6 +31,10 @@ COMPLAINT_COST = 15.0             # handling cost per complaint ticket
 CLV_HORIZON_YEARS = 5
 DISCOUNT_RATE = 0.10
 BASELINE_ANNUAL_RETENTION = 0.85  # retention of a "healthy" customer
+
+# -------------------------------------------------------------- personas
+DORMANT_SHARE = 0.5           # segment is "dormant" if most members are is_dormant
+PERSONA_TOLERANCE = 0.10      # within +/-10% of the portfolio mean = "mainstream"
 
 # ------------------------------------------------------ risk / value tiers
 HIGH_RISK_THRESHOLD = 0.35    # predicted churn probability

@@ -1,7 +1,20 @@
 import pandas as pd
 
 PERSONA_STRATEGIES = {
-    # personas of the behaviour clusters (segment_analysis._persona)
+    "Dormant Customers": dict(
+        objective="Win back customers who stopped transacting months ago, before they leave with their balance",
+        strategy="Outbound win-back: find out why they stopped, resolve past complaints, then offer a reason to use the account again; only for customers with a balance",
+        offer="Reactivation bonus on first transactions, fee waiver, better savings rate if the balance stays",
+        channel="Phone call for P1; email + SMS for the rest (app logins are too rare for in-app messages)",
+        kpi="Re-activation rate (a transaction within 60 days), balance retained",
+    ),
+    "Mainstream Active Customers": dict(
+        objective="Find and keep the at-risk customers inside a large, mostly healthy base",
+        strategy="Target by churn score, not by segment: early-warning trigger on falling transactions, fast complaint resolution, second product for single-product customers, life-stage offers for ages 41-60",
+        offer="Savings rate bonus, salary-switch bonus, bundled second product",
+        channel="In-app personalised offers; RM call for P1",
+        kpi="Churn rate, products per customer, CSAT, transactions vs. previous quarter",
+    ),
     "Engaged Digital Users": dict(
         objective="Keep active app users and turn engagement into deposits and products",
         strategy="Deepen relationship: savings goals, salary switch, second product; fix risk drivers (age 41-60, Germany) with life-stage offers",

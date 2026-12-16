@@ -26,3 +26,5 @@ venv/
 .DS_Store
 Thumbs.db
 Bank Customer Churn Prediction.csv
+
+latex/

@@ -1,23 +1,11 @@
-"""Customer Intelligence pipeline.
-
-Run from the project root:
-    python -m src.customer_intelligence.pipeline                   # final_data/customer_master_merged.csv
-    python -m src.customer_intelligence.pipeline --data synthetic  # processed/customer_master_clean.csv
-
-Segments and churn probabilities come from the Model team's code (see
-models_bridge.py); the `churn` label of the data is not used here.
-"""
 import argparse
-
 import pandas as pd
-
 from src.customer_intelligence import config
 from src.customer_intelligence.clv import add_clv
 from src.customer_intelligence.data_sources import load_customers
 from src.customer_intelligence.kpi import add_retention_economics, kpis
 from src.customer_intelligence.prioritization import add_priority, flag_high_priority
-from src.customer_intelligence.recommendation import (
-    add_recommended_action, segment_recommendations)
+from src.customer_intelligence.recommendation import add_recommended_action, segment_recommendations
 from src.customer_intelligence.segment_analysis import name_personas, segment_profiles
 
 DATASET_COLUMNS = [
@@ -25,8 +13,8 @@ DATASET_COLUMNS = [
     "estimated_salary", "balance", "products_number", "credit_card",
     "active_member", "preferred_channel", "tx_amount_12m",
     "avg_monthly_tx_2025", "avg_monthly_logins_2025", "mobile_tx_share",
-    "recency_days", "complaints_12m",
-    "segment_id", "segment_label", "persona", "churn_probability",
+    "recency_days", "complaints_12m", "is_dormant", "rfm_segment",
+    "segment_id", "persona", "churn_probability",
     "risk_tier", "annual_margin", "annual_retention", "clv", "clv_potential",
     "value_tier", "expected_value_loss", "priority", "retention_cost",
     "assumed_save_rate", "expected_value_saved", "expected_net_benefit",

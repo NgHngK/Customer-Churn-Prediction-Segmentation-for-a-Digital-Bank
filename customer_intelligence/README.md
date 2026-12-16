@@ -13,22 +13,23 @@
 ## How to run
 
 ```bash
-python -m src.customer_intelligence.pipeline                   # final_data/customer_master_merged.csv -> report.md
-python -m src.customer_intelligence.pipeline --data synthetic  # processed/customer_master_clean.csv -> report_synthetic.md
+python -m src.customer_intelligence.pipeline    # data/final/final_features.csv -> dataset and tables
+python -m src.customer_intelligence.visualize   # -> customer_intelligence/result/merged/
+
+# LaTeX section (customer_intelligence/latex/customer_intelligence.tex)
+python -m src.customer_intelligence.robustness      # sensitivity and targeting comparison
+python -m src.customer_intelligence.report_figures  # -> customer_intelligence/latex/figures/
 ```
 
-Segments and churn probabilities come from the Model team's code (`models/clustering`, `models/classification`), imported
-by `src/customer_intelligence/models_bridge.py`; the clustering configuration is the one
-selected in `models/results.json`. The `churn` label is used only to train the model and
+Results are written up in [report.md](report.md). [report_synthetic.md](report_synthetic.md) and
+`result/synthetic/` are archived results on an earlier dataset and can no longer be re-run.
+
+Segments and churn probabilities come from the Model team's code (`models/clustering`,
+`models/classification`), imported by `src/customer_intelligence/models_bridge.py`. The
+configurations are the ones selected in `results_clustering.json` and
+`results_classification.json`. The `churn` label is used only to train the classifier and
 is dropped before any analysis.
 
-## EDA charts
-
-```bash
-python -m src.customer_intelligence.visualize                   # -> customer_intelligence/result/merged/
-python -m src.customer_intelligence.visualize --data synthetic  # -> customer_intelligence/result/synthetic/
-```
-
 `eda_customer_intelligence.ipynb` walks through the charts question by question: what the
-behavioural segments are, why the personas are named as they are, the KPIs, persona × KPI,
-and churn factors outside the segments. Set `SOURCE` in its first code cell.
+segments are, why the personas are named as they are, the KPIs, persona × KPI, and the
+churn factors within each segment.

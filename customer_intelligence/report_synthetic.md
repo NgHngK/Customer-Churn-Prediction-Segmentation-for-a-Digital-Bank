@@ -1,5 +1,7 @@
 # Customer Intelligence Report - Processed (Master Clean) Dataset
 
+> **Archived.** This report uses the earlier fully synthetic dataset (`data/processed/customer_master_clean.csv`), which the new data in `data/final/` replaces. The current pipeline no longer supports it. See [report.md](report.md) for current results.
+
 ## 0. Executive summary
 
 - **The predicted churn rate for Q1/2026 is 17.2%**, i.e. about **1,721 customers** are expected to leave.
