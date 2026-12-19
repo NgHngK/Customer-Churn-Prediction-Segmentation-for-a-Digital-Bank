@@ -2,16 +2,16 @@
 
 **Owner:** Phong
 
-The trained models are served by a FastAPI service and used through a Streamlit tool for bank staff. A monitoring module checks data drift, prediction drift and model performance, and decides when the model should be retrained.
+The trained models are served by a FastAPI service and used through a Streamlit tool for bank staff. Every score comes with the Customer Intelligence results: customer lifetime value, retention priority and a recommended action. A monitoring module checks data drift, prediction drift and model performance, and decides when the model should be retrained.
 
 ## Overview
 
 | Part | Folder | Purpose |
 | --- | --- | --- |
-| API | `api/` | Scores churn risk, assigns a segment, explains the score and logs every prediction |
+| API | `api/` | Scores churn risk, assigns a segment, adds value and retention priority, explains the score and logs every prediction |
 | Dashboard | `dashboard/` | Customer lookup, risk portfolio, batch scoring, model monitoring and model information |
 | Monitoring | `monitoring/` | Evidently drift and performance reports with retraining triggers |
-| Shared code | `core/` | Loads the saved models and builds the model features |
+| Shared code | `core/` | Loads the saved models, builds the model features and applies the Customer Intelligence rules |
 
 The API loads the two models selected by the model team without changes:
 
@@ -63,12 +63,12 @@ docker run -p 8000:8000 churn-api
 | Method | Path | Description |
 | --- | --- | --- |
 | GET | `/health` | Service status and model version |
-| GET | `/model/info` | Model type, inputs, test metrics and risk tier rules |
-| POST | `/predict` | Score one customer, with the five main score drivers (SHAP) |
+| GET | `/model/info` | Model type, inputs, test metrics, risk tier rules and priority actions |
+| POST | `/predict` | Score one customer: churn probability, segment, CLV, priority, recommended action and the five main score drivers (SHAP) |
 | POST | `/predict/batch` | Score up to 1,000 customers |
-| GET | `/customers` | Customers sorted by risk, filtered by tier, segment or country |
-| GET | `/customers/{id}` | Look up and score one customer of the bank |
-| GET | `/portfolio/summary` | Risk tiers by segment and country, segment profiles |
+| GET | `/customers` | Customers filtered by risk tier, priority, segment or country; sorted by risk, priority rank or value at risk |
+| GET | `/customers/{id}` | Look up and score one customer of the bank, with their rank on the high-priority list |
+| GET | `/portfolio/summary` | Risk and priority mix, retention campaign KPIs, segment profiles and strategies |
 | GET | `/sample-input` | Customers in the input format, used as a CSV template |
 | GET | `/monitoring/summary` | Drift, performance and status of each monitored month |
 | GET | `/monitoring/reports/{month}` | Evidently HTML report for a month |
@@ -77,7 +77,7 @@ docker run -p 8000:8000 churn-api
 
 Inputs are validated before scoring: allowed categories, value ranges, channel transactions that add up to the total and open complaints that do not exceed all complaints. Optional fields such as complaint satisfaction may be empty, as in the training data.
 
-**Risk tiers.** The classifier was trained with balanced class weights, so its score ranks customers but is higher than the real churn probability (mean 0.34 against a churn rate of 0.20). Tiers use the model decision threshold: High from 0.50, Medium from 0.25, Low below 0.25. The API also returns the customer's percentile in the customer base.
+**Churn probability and risk tiers.** The classifier was trained with balanced class weights, so its raw score ranks customers but is higher than the real churn rate (mean 0.34 against 0.20). The API corrects the score back to the training churn rate (20.4%), the same correction the Customer Intelligence module uses, and returns it as `churn_probability` (mean 0.19). Risk tiers follow that module: High from 0.35, Medium from 0.15, Low below 0.15. The raw score, the model decision at 0.5 (used for the reported test metrics and for monitoring) and the customer's percentile are also returned.
 
 ## Monitoring
 
@@ -119,11 +119,14 @@ Design decisions:
 
 ## Customer Intelligence
 
-When `data/final/customer_intelligence.csv` exists (path set by `INTELLIGENCE_PATH`), the API adds customer value, priority and recommended actions to the lookup and portfolio, and uses its persona names for the segments. Until then the segments have descriptive names and the lookup shows a next step based on the risk tier.
+`core/intelligence.py` imports the rules of the Customer Intelligence module (`src/customer_intelligence`) instead of copying them: CLV formula and assumptions, risk and value tiers, the priority matrix (P1 Save now to P4 Low touch), retention costs and the recommended action, offer and channel per persona. Persona names (Dormant Customers, Mainstream Active Customers) come from the same module.
+
+That module writes results for the 10,000 known customers (`data/processed/customer_intelligence_merged.csv`). The API applies the same rules at scoring time, so new customers, uploaded files and what-if scenarios get a priority and an action too. Value tiers use the cutoffs of the customer base. A test checks that the API reproduces the module's output for all 10,000 customers (CLV, tiers, priority, action and priority rank).
 
 ## Limitations
 
 - Customer behavior is simulated, so the scores and monitoring results describe that simulation, not real bank customers.
 - The segmentation has two groups of very different size (538 and 9,462 customers).
+- The churn probability is a correction of the score to the training churn rate, not a separate calibration. CLV, retention costs and save rates come from business assumptions in the Customer Intelligence module.
 - The prediction log uses SQLite inside the container and is cleared when a free-tier service restarts. A hosted database would keep it.
 - Monitoring months are simulated; in production they would come from the logged requests and the churn labels observed later.
