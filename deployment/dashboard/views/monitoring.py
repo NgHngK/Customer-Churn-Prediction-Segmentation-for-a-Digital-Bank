@@ -4,8 +4,7 @@ import streamlit as st
 import ui
 from api_client import PUBLIC_API_URL, ApiError, cached_get, get
 
-ui.setup_page('Model monitoring', 'Data drift, prediction drift and model performance against the training '
-                                  'data, with the rules that trigger retraining.')
+ui.setup_page('Model monitoring', 'Monthly drift and performance checks against the training data.')
 
 try:
     summary = cached_get('/monitoring/summary')
@@ -18,8 +17,6 @@ base = summary['baseline_metrics']
 batches = summary['batches']
 latest = batches[-1]
 
-st.info('2026 batches are simulated: test customers changed by business scenarios (competitor launch, app outage, '
-        'deposit rate war). Labels for a month arrive after the quarter ends, so performance checks lag drift checks.')
 
 # ------------------------------------------------------------------ status
 c1, c2, c3, c4 = st.columns(4)
@@ -74,8 +71,8 @@ with left:
     fig.update_yaxes(range=[0.5, 1.0])
     fig.update_xaxes(type='category', range=[-0.3, len(months) + 0.2])
     ui.show_figure(fig)
-    st.caption(f"Dotted lines are retrain limits: ROC-AUC {base['roc_auc'] - t['roc_auc_drop_retrain']:.3f} (blue) "
-               f"and recall {t['recall_min']:.2f} (orange).")
+    st.caption(f"Dotted lines: retrain limits (ROC-AUC {base['roc_auc'] - t['roc_auc_drop_retrain']:.3f}, "
+               f"recall {t['recall_min']:.2f})")
 
 with right:
     ui.chart_title(f"Share of features with PSI ≥ {t['feature_psi_threshold']}")
@@ -97,20 +94,28 @@ st.markdown('#### Month detail')
 choice = st.selectbox('Month', months, index=len(months) - 1,
                       format_func=lambda m: f"{m} · {next(b['scenario'] for b in batches if b['batch'] == m)}")
 batch = next(b for b in batches if b['batch'] == choice)
+
+
+def readable(reason):
+    """Show feature names as staff read them."""
+    prefix, sep, names = reason.partition(': ')
+    if sep and prefix.startswith('Drift in key model features'):
+        reason = prefix + ': ' + ', '.join(ui.label(n.strip()) for n in names.split(','))
+    return reason.replace('>=', '≥')
+
 st.markdown(ui.badge(batch['status']) + f"&nbsp;&nbsp;{batch['description']}", unsafe_allow_html=True)
 st.write('')
 
-left, right = st.columns([2, 3], gap='large')
+left, right = st.columns(2, gap='large')
 with left:
-    st.markdown('**Why**')
+    st.markdown('**Findings**')
     if batch['reasons']:
         for reason in batch['reasons']:
-            st.markdown(ui.badge(reason['level']) + f"&nbsp; {reason['reason']}", unsafe_allow_html=True)
+            st.markdown(ui.badge(reason['level']) + f"&nbsp; {readable(reason['reason'])}", unsafe_allow_html=True)
     else:
-        st.markdown('All checks are within limits.')
+        st.markdown('All checks within limits.')
     st.write('')
-    st.link_button('Open the Evidently report', f"{PUBLIC_API_URL}/monitoring/reports/{batch['batch']}")
-    st.caption('Full drift and classification report, about 6 MB.')
+    st.link_button('Open full report', f"{PUBLIC_API_URL}/monitoring/reports/{batch['batch']}")
 with right:
     ui.chart_title('Largest feature shifts (PSI)')
     psi = pd.Series(batch['feature_psi']).head(10).iloc[::-1]
@@ -124,16 +129,11 @@ with right:
     fig.update_xaxes(showgrid=True, gridcolor=ui.GRID)
     fig.update_yaxes(showgrid=False)
     ui.show_figure(fig)
-    sparse = ', '.join(ui.label(f) for f in batch.get('sparse_features', []))
-    st.caption(f"Dotted line: drift threshold PSI {t['feature_psi_threshold']}. Red bars are above it. "
-               f'Mostly empty fields are checked by missing rate instead: {sparse}.')
+    st.caption(f"Dotted line: drift threshold (PSI {t['feature_psi_threshold']})")
 
 # ------------------------------------------------------------ live drift
-st.markdown('#### Live requests')
-st.caption(f"Drift of the last {t['live_window']} predictions sent to the API, compared with the training data. "
-           f"Needs at least {t['live_min_requests']} requests. Below {t['psi_min_rows']} requests, statistical tests "
-           f"(KS, chi-square, p < {t['small_sample_p_value']}) replace PSI, which is unreliable on small samples. "
-           'Labels are not known yet, so only drift is checked.')
+st.markdown('#### Live traffic')
+st.caption(f"Last {t['live_window']} scoring requests compared with the training data")
 if st.button('Check live drift'):
     try:
         live = get('/monitoring/live')
@@ -142,14 +142,14 @@ if st.button('Check live drift'):
     else:
         if live['status'] == 'INSUFFICIENT_DATA':
             st.markdown(ui.badge('Not enough data', 'INSUFFICIENT_DATA') + f"&nbsp; {live['message']} "
-                        f"Logged so far: {live['requests']}.", unsafe_allow_html=True)
+                        f"{live['requests']} logged so far.", unsafe_allow_html=True)
         else:
             st.markdown(ui.badge(live['status']) + f"&nbsp; {live['requests']} requests, "
                         f"{live['drift_share']:.0%} of features drifted ({live['drift_rule']})",
                         unsafe_allow_html=True)
             for reason in live['reasons']:
-                st.markdown(f"- {reason['reason']}")
-            st.link_button('Open the live Evidently report', f'{PUBLIC_API_URL}/monitoring/live?report=true')
+                st.markdown(f"- {readable(reason['reason'])}")
+            st.link_button('Open full report', f'{PUBLIC_API_URL}/monitoring/live?report=true')
 
 # ------------------------------------------------------- retraining policy
 with st.expander('Retraining policy'):
@@ -162,9 +162,12 @@ with st.expander('Retraining policy'):
         ('PR-AUC', '—', f"{t['pr_auc_drop_retrain']} below baseline"),
         ('Recall', '—', f"Below {t['recall_min']}"),
         ('Missing values', f"Rate rises by {t['missing_rate_increase_warning']:.0%}", '—'),
+        ('Small samples', f"Below {t['psi_min_rows']} rows: KS and chi-square tests, p < {t['small_sample_p_value']}",
+         'Not used'),
     ], columns=['Check', 'Warning', 'Retrain'])
     st.dataframe(policy, hide_index=True, use_container_width=True)
-    st.caption(f"Baseline: test-set metrics of the deployed model (ROC-AUC {base['roc_auc']:.3f}, "
-               f"PR-AUC {base['pr_auc']:.3f}, recall {base['recall']:.3f}). Reference data: {summary['reference']}. "
-               'RETRAIN means: retrain on recent labeled data, compare with the current model on the same test set, '
-               'and replace it only if it is better.')
+    st.markdown(f"Baseline: test-set metrics of the deployed model (ROC-AUC {base['roc_auc']:.3f}, "
+                f"PR-AUC {base['pr_auc']:.3f}, recall {base['recall']:.3f}). Reference data: {summary['reference']}.")
+    st.markdown('On RETRAIN, the model is retrained on recent labeled data and replaces the current model only '
+                'if it scores better on the same test set. Performance checks run once churn labels for the month '
+                'are known.')

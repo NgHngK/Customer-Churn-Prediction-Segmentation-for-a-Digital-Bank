@@ -116,9 +116,9 @@ def model_info():
         'segmentation': {'algorithm': scorer.clustering.get('model'), 'k': int(len(scorer.clustering['centroids'])),
                          'features': scorer.cluster_features,
                          'metrics': {k: round(float(v), 4) for k, v in scorer.clustering['metrics'].items()}},
-        'risk_tiers': {'High': f'churn probability >= {intelligence.HIGH_RISK}',
-                       'Medium': f'{intelligence.MEDIUM_RISK} <= churn probability < {intelligence.HIGH_RISK}',
-                       'Low': f'churn probability < {intelligence.MEDIUM_RISK}'},
+        'risk_tiers': {'High': f'Churn probability ≥ {intelligence.HIGH_RISK:.0%}',
+                       'Medium': f'Churn probability {intelligence.MEDIUM_RISK:.0%} to {intelligence.HIGH_RISK:.0%}',
+                       'Low': f'Churn probability below {intelligence.MEDIUM_RISK:.0%}'},
         'priorities': intelligence.PRIORITY_ACTIONS,
         'train_churn_rate': round(scorer.intel.train_churn_rate, 4),
         'note': 'The classifier was trained with balanced class weights, so its raw score is higher than the '

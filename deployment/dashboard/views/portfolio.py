@@ -4,8 +4,7 @@ import streamlit as st
 import ui
 from api_client import ApiError, cached_get
 
-ui.setup_page('Risk portfolio', 'All 10,000 customers scored by the deployed model, with value and '
-                                 'retention priority from the Customer Intelligence module.')
+ui.setup_page('Risk portfolio', 'Churn risk, customer value and retention priority across all customers.')
 
 try:
     summary = cached_get('/portfolio/summary')
@@ -41,9 +40,9 @@ st.dataframe(priorities[['priority', 'customers', 'avg_churn_probability', 'avg_
                  'avg_clv_potential': st.column_config.NumberColumn('Avg potential CLV (EUR)', format='%,.0f'),
                  'expected_value_loss': st.column_config.NumberColumn('Value at risk (EUR)', format='%,.0f'),
                  'action': 'Action'})
-st.caption('Priority = risk tier (churn probability: High from 35%, Medium from 15%) x value tier '
-           '(potential CLV: top 25% High, bottom 25% Low).')
-st.markdown('#### Retention campaign: high-priority list against contacting everyone')
+st.caption('Risk tier: High from 35% churn probability, Medium from 15%.  ·  '
+           'Value tier: top 25% of potential CLV High, bottom 25% Low.')
+st.markdown('#### Campaign options')
 rows = [('Customers contacted', 'campaign_customers', '{:,.0f}'),
         ('Retention cost', 'retention_cost', 'EUR {:,.0f}'),
         ('Expected customers saved', 'expected_customers_saved', '{:,.0f}'),
@@ -54,7 +53,6 @@ table = pd.DataFrame({'Campaign': [r[0] for r in rows],
                       'High-priority only': [r[2].format(campaign[r[1]]) for r in rows],
                       'Every customer': [r[2].format(book[r[1]]) for r in rows]})
 st.dataframe(table, hide_index=True, use_container_width=False)
-st.caption('Expected outcome under the cost and save-rate assumptions of the Customer Intelligence module.')
 
 st.write('')
 
@@ -142,7 +140,7 @@ except ApiError as error:
 
 rows = pd.DataFrame(result['customers'])
 shown = min(result['total'], limit)
-st.caption(f"{result['total']:,} customers match; the first {shown:,} are shown, sorted by {sort.lower()}.")
+st.caption(f"{result['total']:,} customers" + (f" · first {shown:,} shown" if result['total'] > shown else ''))
 if rows.empty:
     st.stop()
 columns = ['customer_id', 'priority', 'priority_rank', 'churn_probability', 'risk_tier', 'value_tier',

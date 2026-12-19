@@ -6,7 +6,7 @@ Set API_URL to the FastAPI service (default http://localhost:8000).
 """
 import streamlit as st
 
-from api_client import API_URL, ApiError, cached_get
+from api_client import ApiError, cached_get
 
 st.set_page_config(page_title='Customer Retention Desk', layout='wide', initial_sidebar_state='expanded')
 
@@ -28,10 +28,9 @@ with st.sidebar:
     st.divider()
     try:
         health = cached_get('/health')
-        st.caption(f"API connected · model {health['model_version']}")
+        st.caption('● Scoring service online')
+        st.caption(f"Model {health['model_version']}")
     except ApiError:
-        st.caption(f'API not reachable at {API_URL}')
-    st.caption('Data: Kaggle bank customers with simulated 2025 behavior. '
-               'Scores support decisions; they do not replace them.')
+        st.caption('○ Scoring service offline')
 
 navigation.run()

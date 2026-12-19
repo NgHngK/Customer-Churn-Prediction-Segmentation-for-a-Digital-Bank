@@ -119,8 +119,7 @@ def field(label_text, value):
 
 
 def api_failed(error):
-    st.error(f'{error}')
-    st.caption('If the service was idle it may be starting up. Wait a moment and reload the page.')
+    st.error(f'The scoring service did not respond ({error}). It may be starting up; refresh the page in a minute.')
 
 
 __all__ = ['go']

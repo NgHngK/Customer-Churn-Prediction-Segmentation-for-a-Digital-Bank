@@ -4,8 +4,7 @@ import streamlit as st
 import ui
 from api_client import ApiError, cached_get, get, post
 
-ui.setup_page('Customer lookup', 'Churn risk for next quarter, segment, customer value and the '
-                                  'recommended retention action.')
+ui.setup_page('Customer lookup', 'Churn risk for next quarter, customer value and the next retention step.')
 
 
 @st.cache_data(ttl=600, show_spinner=False)
@@ -43,7 +42,7 @@ probability = prediction['churn_probability']
 # ---------------------------------------------------------------- summary row
 c1, c2, c3, c4 = st.columns(4)
 with c1:
-    ui.stat('Churn probability', f'{probability:.0%}', f"Raw model score {prediction['churn_score']:.2f}")
+    ui.stat('Churn probability', f'{probability:.0%}', 'Next quarter')
 with c2:
     ui.stat('Risk tier', prediction['risk_tier'], 'High from 35%, Medium from 15%', pill=prediction['risk_tier'])
 with c3:
@@ -51,14 +50,14 @@ with c3:
     ui.stat('Risk rank', f"Top {max(1, round((1 - prediction['risk_percentile']) * 100))}%",
             f'Higher than {share_below:.1%} of customers')
 with c4:
-    ui.stat('Segment', prediction['segment_name'], f"Cluster {prediction['segment_id']} of the K-Means model")
+    ui.stat('Segment', prediction['segment_name'], 'Behavioral segment')
 
 st.write('')
 left, right = st.columns([3, 2], gap='large')
 
 # -------------------------------------------------------------- score drivers
 with left:
-    st.markdown('#### What drives this score')
+    st.markdown('#### Main risk drivers')
     factors = pd.DataFrame(prediction['top_factors'])
     factors['name'] = factors['feature'].map(ui.label)
     factors['shown'] = factors['value'].map(lambda v: '—' if v is None else (f'{v:,.2f}' if isinstance(v, float) else str(v)))
@@ -73,33 +72,31 @@ with left:
     fig.update_yaxes(categoryorder='array', categoryarray=list(factors['name']))
     fig.add_vline(x=0, line_color=ui.AXIS, line_width=1)
     ui.style_figure(fig, height=290)
-    fig.update_xaxes(title_text='Contribution to the score (log-odds)', title_font=dict(color=ui.INK_2, size=11),
+    fig.update_xaxes(title_text='Effect on churn risk', title_font=dict(color=ui.INK_2, size=11),
                      showgrid=True, gridcolor=ui.GRID)
     fig.update_yaxes(showgrid=False)
     ui.show_figure(fig)
-    st.caption('SHAP contributions of the five strongest inputs, shown with the customer value on hover.')
 
 # ------------------------------------------------------------ intelligence
 with right:
     st.markdown('#### Retention priority')
     rank = intel.get('priority_rank')
-    note = f' &nbsp; rank {rank:,} of the bank\'s high-priority list' if rank else ''
+    note = f' &nbsp; #{rank:,} on the retention list' if rank else ''
     st.markdown(ui.badge(intel['priority']) + f'<span style="color:{ui.INK_2};font-size:0.85rem">{note}</span>',
                 unsafe_allow_html=True)
     st.write('')
     a, b = st.columns(2)
     with a:
-        ui.field('Value tier', f"{intel['value_tier']} (potential CLV {ui.euro(intel['clv_potential'])})")
+        ui.field('Value tier', intel['value_tier'])
         ui.field('Value at risk', ui.euro(intel['expected_value_loss']))
+        ui.field('Retention cost', ui.euro(intel['retention_cost']))
     with b:
+        ui.field('Potential lifetime value', ui.euro(intel['clv_potential']))
         ui.field('Lifetime value at current risk', ui.euro(intel['clv']))
-        ui.field('Retention cost / net benefit',
-                 f"{ui.euro(intel['retention_cost'])} / {ui.euro(intel['expected_net_benefit'])}")
+        ui.field('Expected net benefit', ui.euro(intel['expected_net_benefit']))
     ui.field('Recommended action', intel['recommended_action'])
     ui.field('Offer', intel['recommended_offer'])
     ui.field('Channel', intel['recommended_channel'])
-    st.caption('From the Customer Intelligence module: priority combines the risk tier with potential CLV '
-               '(5 years, 10% discount rate).')
 
 # ------------------------------------------------------------------ profile
 st.markdown('#### Customer profile')
@@ -133,8 +130,7 @@ for column, (title, fields) in zip(st.columns(3), groups.items()):
     column.dataframe(table, hide_index=True, use_container_width=True)
 
 # --------------------------------------------------------------- what-if
-with st.expander('Scenario: how would the risk change?'):
-    st.caption('Change a few fields and score the edited profile. The customer record itself is not changed.')
+with st.expander('What-if scenario'):
     a, b, c = st.columns(3)
     edited = dict(profile)
     edited['active_member'] = int(a.selectbox('Active member', [1, 0], index=[1, 0].index(profile['active_member']),

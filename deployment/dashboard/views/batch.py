@@ -5,8 +5,7 @@ import streamlit as st
 import ui
 from api_client import ApiError, cached_get, post
 
-ui.setup_page('Batch scoring', 'Upload a CSV of customers to score them all at once. '
-                               'Every row is checked against the input rules before scoring.')
+ui.setup_page('Batch scoring', 'Score a customer file and download the results with priorities and actions.')
 
 CHUNK = 1000
 MAX_ROWS = 5000
@@ -18,8 +17,7 @@ except ApiError as error:
     st.stop()
 
 left, right = st.columns([2, 1], vertical_alignment='bottom')
-left.markdown('The file needs the columns of the template. `customer_id` is optional; empty cells are allowed '
-              'for trend, complaint resolution and satisfaction fields.')
+left.markdown('Use the columns of the template. Up to 5,000 customers per file.')
 right.download_button('Download template (20 customers)', template.to_csv(index=False).encode('utf-8'),
                       file_name='batch_template.csv', mime='text/csv')
 
@@ -42,7 +40,7 @@ if len(data) > MAX_ROWS:
     st.error(f'The file has {len(data):,} rows. The limit is {MAX_ROWS:,} per upload.')
     st.stop()
 
-st.caption(f'{len(data):,} rows read.')
+st.caption(f'{len(data):,} customers in file')
 if not st.button('Score customers', type='primary'):
     st.stop()
 
@@ -57,7 +55,6 @@ for start in range(0, len(records), CHUNK):
     except ApiError as error:
         progress.empty()
         st.error(f'Rows {start + 1}-{start + len(chunk)} were rejected: {error}')
-        st.caption('Field paths read as customers.<row in this chunk>.<field>.')
         st.stop()
     predictions.extend(result['predictions'])
     progress.progress(min(1.0, (start + len(chunk)) / len(records)), text='Scoring')

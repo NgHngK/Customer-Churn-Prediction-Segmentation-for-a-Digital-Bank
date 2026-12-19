@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-15T15:03:31+00:00",
+  "generated_at": "2026-12-19T21:01:13+00:00",
   "model_version": "xgboost-filtered-38_kmeans-k2",
   "reference": "training customers (8,000)",
   "baseline_metrics": {
@@ -98,7 +98,7 @@
       "reasons": [],
       "batch": "2026-01",
       "scenario": "Baseline",
-      "description": "Test customers with no change. Expected result: no alert.",
+      "description": "Normal month. Customer behavior in line with the training period.",
       "report": "drift_report_2026-01.html"
     },
     {
@@ -170,7 +170,7 @@
       "reasons": [],
       "batch": "2026-02",
       "scenario": "Seasonal dip",
-      "description": "Transactions and logins fall about 5% after the holidays. Expected result: no alert.",
+      "description": "Transactions and logins fall about 5% after the holidays.",
       "report": "drift_report_2026-02.html"
     },
     {
@@ -458,7 +458,7 @@
       ],
       "batch": "2026-05",
       "scenario": "Deposit rate war",
-      "description": "A competitor offers high deposit rates. Customers with large balances leave even when their behavior looks normal. Features barely change, but the churn pattern does (concept drift).",
+      "description": "A competitor offers high deposit rates. Customers with large balances leave while their activity still looks normal: inputs barely change, the churn pattern does.",
       "report": "drift_report_2026-05.html"
     },
     {
@@ -564,7 +564,7 @@
       ],
       "batch": "2026-06",
       "scenario": "Competitor launch and rate war",
-      "description": "Both changes at once. Expected result: retraining is required.",
+      "description": "The competitor app launch and the deposit rate war in the same month.",
       "report": "drift_report_2026-06.html"
     }
   ]

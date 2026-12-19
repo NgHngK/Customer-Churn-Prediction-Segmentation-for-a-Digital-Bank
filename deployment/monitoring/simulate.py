@@ -18,9 +18,9 @@ SEED = 2026
 
 SCENARIOS = [
     ('2026-01', 'Baseline',
-     'Test customers with no change. Expected result: no alert.'),
+     'Normal month. Customer behavior in line with the training period.'),
     ('2026-02', 'Seasonal dip',
-     'Transactions and logins fall about 5% after the holidays. Expected result: no alert.'),
+     'Transactions and logins fall about 5% after the holidays.'),
     ('2026-03', 'Competitor app launch',
      'A competitor launches a new app: logins fall 25%, mobile transactions 20%, '
      'and 15% of customers stop transacting for 2-4 months.'),
@@ -28,10 +28,10 @@ SCENARIOS = [
      'A payment outage triples failed transactions. A quarter of customers file a new complaint '
      'and many complaints stay open longer with lower satisfaction.'),
     ('2026-05', 'Deposit rate war',
-     'A competitor offers high deposit rates. Customers with large balances leave even when '
-     'their behavior looks normal. Features barely change, but the churn pattern does (concept drift).'),
+     'A competitor offers high deposit rates. Customers with large balances leave while their '
+     'activity still looks normal: inputs barely change, the churn pattern does.'),
     ('2026-06', 'Competitor launch and rate war',
-     'Both changes at once. Expected result: retraining is required.'),
+     'The competitor app launch and the deposit rate war in the same month.'),
 ]
 
 
