@@ -42,14 +42,19 @@ Run the tests from `deployment/` with `python -m pytest tests -q`.
 
 ## Cloud deployment
 
+Live:
+
+- Dashboard: https://churn-retention-desk.streamlit.app
+- API: https://churn-retention-api-zmbg.onrender.com (interactive docs at `/docs`)
+
 | Service | Platform | Settings |
 | --- | --- | --- |
 | API | Render, free web service | Docker, Dockerfile `deployment/docker/api.Dockerfile`, build context: project root, health check `/health` |
-| Dashboard | Streamlit Community Cloud | Main file `deployment/dashboard/app.py`; secret `API_URL` set to the API address |
+| Dashboard | Streamlit Community Cloud | Main file `deployment/dashboard/app.py`, Python 3.11; secret `API_URL` set to the API address |
 
-The API image copies only what it needs (deployment code, `models/inference.py`, the two selected checkpoints and `data/final/final_features.csv`) and builds the monitoring reports during the build. Under a 512 MB memory limit, as on the Render free plan, it used about 320 MB after lookups, batch scoring of 300 customers and a live drift report.
+The API image copies only what it needs (deployment code, `models/inference.py`, the two selected checkpoints, `data/final/final_features.csv` and `src/customer_intelligence`) and builds the monitoring reports during the build. Under a 512 MB memory limit, as on the Render free plan, it used about 320 MB after lookups, batch scoring of 300 customers and a live drift report.
 
-Free Render services sleep after 15 minutes without traffic; the first request then takes about a minute. Open the dashboard a few minutes before a demo. `docker/dashboard.Dockerfile` runs the dashboard in a container instead, for example on a second Render service.
+Free Render services sleep after 15 minutes without traffic; the first request then takes about a minute. The dashboard needs Python 3.11 on Streamlit Cloud: the pinned numpy has no prebuilt wheel for newer versions. `docker/dashboard.Dockerfile` runs the dashboard in a container instead, for example on a second Render service.
 
 To build and run the API image locally from the project root:
 
