@@ -27,8 +27,14 @@ for column, (name, key) in zip(cols, [('ROC-AUC', 'roc_auc'), ('PR-AUC', 'pr_auc
         ui.stat(name, f'{metrics[key]:.3f}', 'Test set, 2,000 customers')
 st.caption(info['note'])
 
-st.markdown('#### Risk tiers')
-st.dataframe(pd.DataFrame(info['risk_tiers'].items(), columns=['Tier', 'Rule']), hide_index=True)
+st.markdown('#### Risk tiers and retention priority')
+a, b = st.columns([2, 3], gap='large')
+a.dataframe(pd.DataFrame(info['risk_tiers'].items(), columns=['Risk tier', 'Rule']), hide_index=True,
+            use_container_width=True)
+b.dataframe(pd.DataFrame(info['priorities'].items(), columns=['Priority', 'Action']), hide_index=True,
+            use_container_width=True)
+st.caption(f"Churn probability = raw score corrected to the training churn rate ({info['train_churn_rate']:.1%}). "
+           'Tiers, CLV and priorities follow the Customer Intelligence module.')
 
 st.markdown('#### Segmentation model')
 st.markdown(f"{seg['algorithm']} with k = {seg['k']} on {len(seg['features'])} behavioral and profile inputs, "
@@ -55,8 +61,10 @@ st.markdown(
     '- Behavior data is simulated from team assumptions on top of the Kaggle customers, so the scores describe '
     'that simulation, not real bank customers.\n'
     '- The churn label is assumed to mean leaving in Q1 2026; the Kaggle data has no date.\n'
-    '- The score ranks customers by risk. It is higher than the true churn probability because the model was '
-    'trained with balanced class weights.\n'
+    '- The churn probability is the raw score corrected to the training churn rate. It is not separately '
+    'calibrated, so treat it as an estimate.\n'
+    '- CLV, retention costs and save rates come from business assumptions in the Customer Intelligence '
+    'module, not from bank data.\n'
     '- The segmentation has two groups of very different size, so it separates low-activity customers '
     'but not the types within the large group.\n'
     '- The prediction log lives in the running container and is cleared when the service restarts.')

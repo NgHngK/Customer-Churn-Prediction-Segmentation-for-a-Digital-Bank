@@ -4,14 +4,16 @@ import streamlit as st
 import ui
 from api_client import ApiError, cached_get, get, post
 
-ui.setup_page('Customer lookup', 'Churn risk for next quarter, behavioral segment and the main drivers of the score.')
+ui.setup_page('Customer lookup', 'Churn risk for next quarter, segment, customer value and the '
+                                  'recommended retention action.')
 
 
 @st.cache_data(ttl=600, show_spinner=False)
 def example_ids():
-    high = cached_get('/customers', risk_tier='High', limit=3)['customers']
+    top = cached_get('/customers', sort='priority', limit=2)['customers']
+    dormant = cached_get('/customers', segment_id=0, sort='priority', limit=1)['customers']
     low = cached_get('/customers', risk_tier='Low', limit=1, offset=500)['customers']
-    return [c['customer_id'] for c in high + low]
+    return [c['customer_id'] for c in top + dormant + low]
 
 
 try:
@@ -35,14 +37,15 @@ except ApiError as error:
     st.stop()
 
 prediction, profile = data['prediction'], data['profile']
-score = prediction['churn_score']
+intel = prediction['intelligence']
+probability = prediction['churn_probability']
 
 # ---------------------------------------------------------------- summary row
 c1, c2, c3, c4 = st.columns(4)
 with c1:
-    ui.stat('Churn risk score', f'{score:.2f}', 'Model score from 0 to 1')
+    ui.stat('Churn probability', f'{probability:.0%}', f"Raw model score {prediction['churn_score']:.2f}")
 with c2:
-    ui.stat('Risk tier', prediction['risk_tier'], 'High from 0.50, Medium from 0.25', pill=prediction['risk_tier'])
+    ui.stat('Risk tier', prediction['risk_tier'], 'High from 35%, Medium from 15%', pill=prediction['risk_tier'])
 with c3:
     share_below = min(prediction['risk_percentile'], 0.999)
     ui.stat('Risk rank', f"Top {max(1, round((1 - prediction['risk_percentile']) * 100))}%",
@@ -79,27 +82,24 @@ with left:
 # ------------------------------------------------------------ intelligence
 with right:
     st.markdown('#### Retention priority')
-    intel = data.get('customer_intelligence')
-    if intel:
-        rows = {'Priority': intel.get('priority'), 'Customer lifetime value (EUR)': intel.get('clv'),
-                'Recommended action': intel.get('recommended_action'),
-                'Offer': intel.get('recommended_offer'), 'Channel': intel.get('recommended_channel')}
-        for key, value in rows.items():
-            if value is not None:
-                shown = f'{value:,.0f}' if isinstance(value, (int, float)) else value
-                st.markdown(f'<div style="color:{ui.INK_2};font-size:0.8rem">{key}</div>'
-                            f'<div style="margin-bottom:10px">{shown}</div>', unsafe_allow_html=True)
-    else:
-        st.markdown(
-            f"<div style='color:{ui.INK_2}'>Suggested next step from the risk tier:</div>", unsafe_allow_html=True)
-        step = {
-            'High': 'Contact within 7 days. Review open complaints and recent activity before the call.',
-            'Medium': 'Include in the next targeted retention campaign and watch activity monthly.',
-            'Low': 'No action needed. Keep in standard communications.',
-        }[prediction['risk_tier']]
-        st.markdown(step)
-        st.caption('Customer value and tailored offers appear here when the Customer Intelligence '
-                   'output is connected.')
+    rank = intel.get('priority_rank')
+    note = f' &nbsp; rank {rank:,} of the bank\'s high-priority list' if rank else ''
+    st.markdown(ui.badge(intel['priority']) + f'<span style="color:{ui.INK_2};font-size:0.85rem">{note}</span>',
+                unsafe_allow_html=True)
+    st.write('')
+    a, b = st.columns(2)
+    with a:
+        ui.field('Value tier', f"{intel['value_tier']} (potential CLV {ui.euro(intel['clv_potential'])})")
+        ui.field('Value at risk', ui.euro(intel['expected_value_loss']))
+    with b:
+        ui.field('Lifetime value at current risk', ui.euro(intel['clv']))
+        ui.field('Retention cost / net benefit',
+                 f"{ui.euro(intel['retention_cost'])} / {ui.euro(intel['expected_net_benefit'])}")
+    ui.field('Recommended action', intel['recommended_action'])
+    ui.field('Offer', intel['recommended_offer'])
+    ui.field('Channel', intel['recommended_channel'])
+    st.caption('From the Customer Intelligence module: priority combines the risk tier with potential CLV '
+               '(5 years, 10% discount rate).')
 
 # ------------------------------------------------------------------ profile
 st.markdown('#### Customer profile')
@@ -133,7 +133,7 @@ for column, (title, fields) in zip(st.columns(3), groups.items()):
     column.dataframe(table, hide_index=True, use_container_width=True)
 
 # --------------------------------------------------------------- what-if
-with st.expander('Scenario: how would the score change?'):
+with st.expander('Scenario: how would the risk change?'):
     st.caption('Change a few fields and score the edited profile. The customer record itself is not changed.')
     a, b, c = st.columns(3)
     edited = dict(profile)
@@ -149,11 +149,15 @@ with st.expander('Scenario: how would the score change?'):
     if st.button('Score scenario', type='primary'):
         try:
             result = post('/predict', edited, explain=False)
-            delta = result['churn_score'] - score
-            x, y = st.columns(2)
+            delta = result['churn_probability'] - probability
+            x, y, z = st.columns(3)
             with x:
-                ui.stat('Scenario score', f"{result['churn_score']:.2f}", f'{delta:+.2f} against the current score')
+                ui.stat('Scenario churn probability', f"{result['churn_probability']:.0%}",
+                        f'{delta * 100:+.0f} points against now')
             with y:
                 ui.stat('Scenario risk tier', result['risk_tier'], pill=result['risk_tier'])
+            with z:
+                ui.stat('Scenario priority', result['intelligence']['priority'],
+                        pill=result['intelligence']['priority'])
         except ApiError as error:
             st.warning(str(error))

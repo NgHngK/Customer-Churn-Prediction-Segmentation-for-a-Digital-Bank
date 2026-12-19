@@ -18,6 +18,13 @@ STATUS = {
 }
 STATUS_TEXT = {'Low': '#006c10', 'Medium': '#8a5a00', 'High': '#a8282a',
                'OK': '#006c10', 'WARNING': '#8a5a00', 'RETRAIN': '#a8282a', 'INSUFFICIENT_DATA': INK_2}
+# Retention priority from the Customer Intelligence module: only the two action tiers get a color
+NEUTRAL = '#9aa0a6'
+STATUS.update({'P1 - Save now': STATUS['High'], 'P2 - Save efficiently': STATUS['Medium'],
+               'P3 - Nurture': NEUTRAL, 'P4 - Low touch': NEUTRAL})
+STATUS_TEXT.update({'P1 - Save now': STATUS_TEXT['High'], 'P2 - Save efficiently': STATUS_TEXT['Medium'],
+                    'P3 - Nurture': INK_2, 'P4 - Low touch': INK_2})
+PRIORITY_ORDER = ['P1 - Save now', 'P2 - Save efficiently', 'P3 - Nurture', 'P4 - Low touch']
 RAISES, LOWERS = '#dc3c3d', '#257de0'  # diverging poles for SHAP impact
 TIER_ORDER = ['Low', 'Medium', 'High']
 
@@ -41,7 +48,8 @@ LABELS = {
     'avg_monthly_amount_2025': 'Amount per month (EUR)', 'avg_monthly_complaints': 'Complaints per month',
     'age_group': 'Age group', 'product_group': 'Product group', 'balance_to_income': 'Balance to income',
     'inactive_50_plus': 'Inactive and aged 50+', 'is_dormant': 'Dormant (60+ days)',
-    'avg_payment': 'Average payment (EUR)', 'churn_score': 'Churn risk score',
+    'avg_payment': 'Average payment (EUR)', 'churn_score': 'Raw model score',
+    'churn_probability': 'Churn probability',
 }
 
 
@@ -98,6 +106,16 @@ def chart_title(text):
 
 def show_figure(fig):
     st.plotly_chart(fig, use_container_width=True, config={'displayModeBar': False})
+
+
+def euro(value):
+    return f'EUR {value:,.0f}'
+
+
+def field(label_text, value):
+    """Small label above a value, for detail panels."""
+    st.markdown(f'<div style="color:{INK_2};font-size:0.8rem">{html.escape(label_text)}</div>'
+                f'<div style="margin-bottom:10px">{value}</div>', unsafe_allow_html=True)
 
 
 def api_failed(error):
