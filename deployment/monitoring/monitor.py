@@ -40,7 +40,7 @@ def prepare(raw, scorer):
     columns = monitored_features(scorer)
     out = features[columns].copy()
     out['churn_score'] = scores
-    out['churn_prediction'] = (scores >= config.HIGH_RISK_SCORE).astype(int)
+    out['churn_prediction'] = (scores >= config.MODEL_THRESHOLD).astype(int)
     if 'churn' in raw:
         out['churn'] = raw['churn'].astype(int).to_numpy()
     return out

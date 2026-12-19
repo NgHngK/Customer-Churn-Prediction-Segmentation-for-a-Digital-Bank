@@ -1,7 +1,8 @@
 # API image. Build from the project root:
 #   docker build -f deployment/docker/api.Dockerfile -t churn-api .
 # Only the files the API needs are copied: deployment code, models/inference.py,
-# the two selected checkpoints and the final feature table.
+# the two selected checkpoints, the final feature table and the Customer
+# Intelligence rules (src/customer_intelligence).
 FROM python:3.10-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
@@ -16,6 +17,8 @@ COPY --chown=user models/inference.py models/inference.py
 COPY --chown=user models/classification/best_model.joblib models/classification/best_model.joblib
 COPY --chown=user models/clustering/best_model.joblib models/clustering/best_model.joblib
 COPY --chown=user data/final/final_features.csv data/final/final_features.csv
+COPY --chown=user src/utils.py src/utils.py
+COPY --chown=user src/customer_intelligence src/customer_intelligence
 COPY --chown=user deployment/core deployment/core
 COPY --chown=user deployment/api deployment/api
 COPY --chown=user deployment/monitoring deployment/monitoring

@@ -54,10 +54,40 @@ def test_predict_matches_saved_model(client, customers):
         assert len(body['top_factors']) == 5
 
 
+def test_intelligence_matches_module_output():
+    """CLV, priority and actions must equal the Customer Intelligence module's own output."""
+    from core.scoring import get_scorer
+
+    path = config.PROJECT_ROOT / 'data' / 'processed' / 'customer_intelligence_merged.csv'
+    if not path.is_file():
+        pytest.skip('Customer Intelligence output not available')
+    expected = pd.read_csv(path).set_index('customer_id')
+    ours = get_scorer().customers.set_index('customer_id').loc[expected.index]
+    for column in ['churn_probability', 'clv', 'clv_potential', 'expected_value_loss', 'expected_net_benefit']:
+        assert (ours[column] - expected[column]).abs().max() < 1e-6, column
+    for column in ['risk_tier', 'value_tier', 'persona', 'priority', 'is_high_priority', 'recommended_action']:
+        assert (ours[column].astype(str) == expected[column].astype(str)).all(), column
+    assert (ours['priority_rank'].fillna(-1).astype(int) == expected['priority_rank'].fillna(-1).astype(int)).all()
+
+
+def test_new_customer_gets_intelligence(client, customers):
+    """A customer not in the bank data gets the same fields as a known customer."""
+    row = record(customers.iloc[2])
+    row.pop('customer_id')
+    row['balance'] = 250000.0
+    body = client.post('/predict', json=row, params={'explain': False}).json()
+    intel = body['intelligence']
+    assert intel['priority'] in {'P1 - Save now', 'P2 - Save efficiently', 'P3 - Nurture', 'P4 - Low touch'}
+    assert intel['clv_potential'] > 0 and intel['recommended_action']
+    assert intel['priority_rank'] is None
+    assert 0 <= body['churn_probability'] <= body['churn_score'] <= 1
+
+
 def test_lookup(client, customers):
     customer_id = int(customers['customer_id'].iloc[0])
     body = client.get(f'/customers/{customer_id}').json()
     assert body['prediction']['customer_id'] == customer_id
+    assert body['prediction']['intelligence']['priority']
     assert 'churn' not in body['profile']
     assert client.get('/customers/1').status_code == 404
 
@@ -91,6 +121,9 @@ def test_customers_and_portfolio(client):
     summary = client.get('/portfolio/summary').json()
     assert summary['customers'] == 10000
     assert len(summary['segments']) == 2
+    assert sum(summary['priorities'].values()) == 10000
+    ranked = client.get('/customers', params={'sort': 'priority', 'high_priority_only': True, 'limit': 5}).json()
+    assert [c['priority_rank'] for c in ranked['customers']] == [1, 2, 3, 4, 5]
 
 
 def test_monitoring_summary(client):

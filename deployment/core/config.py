@@ -18,10 +18,6 @@ INFERENCE_PATH = MODELS_DIR / 'inference.py'
 # Customer feature table built by the data and modeling modules (10,000 customers)
 FEATURES_PATH = Path(os.getenv('FEATURES_PATH', PROJECT_ROOT / 'data' / 'final' / 'final_features.csv'))
 
-# Optional output of the Customer Intelligence module. Used when the file exists.
-INTELLIGENCE_PATH = Path(os.getenv(
-    'INTELLIGENCE_PATH', PROJECT_ROOT / 'data' / 'final' / 'customer_intelligence.csv'))
-
 # Files written at run time. Not committed.
 RUNTIME_DIR = Path(os.getenv('RUNTIME_DIR', DEPLOYMENT_DIR / 'runtime'))
 DB_PATH = Path(os.getenv('DB_PATH', RUNTIME_DIR / 'predictions.db'))
@@ -32,11 +28,11 @@ REPORTS_DIR = Path(os.getenv('REPORTS_DIR', MONITORING_DIR / 'reports'))
 
 MODEL_VERSION = os.getenv('MODEL_VERSION', 'xgboost-filtered-38_kmeans-k2')
 
-# Risk tiers on the churn score. The classifier was trained with balanced class
-# weights, so its score is higher than the real churn rate (mean 0.35 against
-# 0.20). 0.5 is the decision threshold used in the model evaluation.
-HIGH_RISK_SCORE = 0.50
-MEDIUM_RISK_SCORE = 0.25
+# Decision threshold on the raw churn score used in the model evaluation. The
+# classifier was trained with balanced class weights, so the raw score is higher than
+# the real churn rate. Risk tiers for staff are set on the corrected churn probability
+# by the Customer Intelligence module (see core/intelligence.py).
+MODEL_THRESHOLD = 0.50
 
 
 def load_thresholds():

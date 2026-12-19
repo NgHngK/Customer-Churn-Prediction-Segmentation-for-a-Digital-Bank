@@ -14,6 +14,7 @@ from sklearn.metrics import pairwise_distances_argmin
 
 from . import config
 from .features import CATEGORICAL_FIELDS, INPUT_FIELDS, derive_features
+from .intelligence import Intelligence
 
 
 def _load_inference():
@@ -21,14 +22,6 @@ def _load_inference():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-def risk_tier(score):
-    if score >= config.HIGH_RISK_SCORE:
-        return 'High'
-    if score >= config.MEDIUM_RISK_SCORE:
-        return 'Medium'
-    return 'Low'
 
 
 def _source_feature(encoded_name, features):
@@ -54,12 +47,15 @@ class Scorer:
         self.encoded_sources = [_source_feature(n, self.class_features) for n in self.encoded_names]
 
         self.customers = pd.read_csv(config.FEATURES_PATH).set_index('customer_id', drop=False)
-        base = self.score(self.customers, with_percentile=False)
-        self.reference_scores = np.sort(base['churn_score'].to_numpy())
-        self.customers['churn_score'] = base['churn_score'].to_numpy()
-        self.customers['segment_id'] = base['segment_id'].to_numpy()
+        features = derive_features(self.customers[INPUT_FIELDS])
+        scores, segment_ids = self.churn_scores(features), self.segment_ids(features)
+        self.reference_scores = np.sort(scores)
+        self.customers['churn_score'] = scores
+        self.customers['segment_id'] = segment_ids
+        self.intel = Intelligence(self.customers, scores, segment_ids)
+        portfolio = self.intel.portfolio.set_index(self.customers.index)
+        self.customers = self.customers.join(portfolio[[c for c in portfolio if c not in self.customers]])
         self.segments = self._segment_profiles()
-        self.intelligence = self._load_intelligence()
 
     # ------------------------------------------------------------- scoring
     def churn_scores(self, features):
@@ -75,20 +71,21 @@ class Scorer:
         ranks = np.searchsorted(self.reference_scores, scores, side='right')
         return ranks / len(self.reference_scores)
 
-    def score(self, raw, with_percentile=True):
-        """Score a table of raw customer fields. Returns one row per customer."""
+    def score(self, raw):
+        """Score a table of raw customer fields. Returns one row per customer with the
+        churn score, segment and the Customer Intelligence fields (CLV, priority, action)."""
         features = derive_features(raw[INPUT_FIELDS])
         scores = self.churn_scores(features)
+        segment_ids = self.segment_ids(features)
         result = pd.DataFrame({
             'churn_score': scores,
-            'churn_prediction': (scores >= config.HIGH_RISK_SCORE).astype(int),
-            'risk_tier': [risk_tier(s) for s in scores],
-            'segment_id': self.segment_ids(features),
+            'churn_prediction': (scores >= config.MODEL_THRESHOLD).astype(int),
+            'risk_percentile': self.percentile(scores),
+            'segment_id': segment_ids,
         }, index=raw.index)
-        if with_percentile:
-            result['risk_percentile'] = self.percentile(scores)
-            result['segment_name'] = result['segment_id'].map(
-                lambda s: self.segments.loc[s, 'segment_name'])
+        intel = self.intel.enrich(raw[INPUT_FIELDS], scores, segment_ids).set_index(raw.index)
+        result = result.join(intel)
+        result['segment_name'] = result['persona']
         return result
 
     def explain(self, raw, top=5):
@@ -123,33 +120,15 @@ class Scorer:
         profiles.insert(1, 'share', profiles['customers'] / len(data))
         profiles['churn_rate'] = data.groupby('segment_id')['churn'].mean()
         profiles['avg_churn_score'] = data.groupby('segment_id')['churn_score'].mean()
-        # Provisional names until the Customer Intelligence personas are merged
-        order = profiles['avg_monthly_tx_2025'].rank(method='first')
-        names = {1: 'Low-activity customers', len(profiles): 'Active mainstream customers'}
-        profiles['segment_name'] = [names.get(int(r), f'Segment {s}') for s, r in order.items()]
+        portfolio = self.customers.groupby('segment_id')
+        profiles['avg_churn_probability'] = portfolio['churn_probability'].mean()
+        profiles['avg_clv'] = portfolio['clv'].mean()
+        profiles['expected_value_loss'] = portfolio['expected_value_loss'].sum()
+        profiles['share_of_value_loss'] = profiles['expected_value_loss'] / self.customers['expected_value_loss'].sum()
+        profiles['high_priority_customers'] = portfolio['is_high_priority'].sum()
+        # Persona names from the Customer Intelligence module
+        profiles['segment_name'] = profiles.index.map(self.intel.personas)
         return profiles
-
-    def _load_intelligence(self):
-        """Customer Intelligence output (CLV, priority, actions) if it is available."""
-        path = config.INTELLIGENCE_PATH
-        if not path.is_file():
-            return None
-        table = pd.read_csv(path)
-        table['customer_id'] = pd.to_numeric(table['customer_id'], errors='coerce')
-        table = table.dropna(subset=['customer_id']).astype({'customer_id': 'int64'})
-        if 'persona' in table and 'segment_id' in table:
-            names = table.groupby('segment_id')['persona'].first()
-            self.segments['segment_name'] = self.segments.index.map(names).fillna(
-                self.segments['segment_name'])
-        return table.set_index('customer_id')
-
-    def intelligence_for(self, customer_id):
-        if self.intelligence is None or customer_id not in self.intelligence.index:
-            return None
-        keep = ['clv', 'clv_potential', 'value_tier', 'priority', 'recommended_action',
-                'recommended_offer', 'recommended_channel', 'expected_net_benefit']
-        row = self.intelligence.loc[customer_id]
-        return {k: (None if pd.isna(row[k]) else row[k]) for k in keep if k in row.index}
 
 
 @lru_cache(maxsize=1)

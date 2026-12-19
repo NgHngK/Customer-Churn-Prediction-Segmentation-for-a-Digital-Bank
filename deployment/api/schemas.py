@@ -77,14 +77,34 @@ class Factor(BaseModel):
     direction: str
 
 
+class Intelligence(BaseModel):
+    """Customer Intelligence fields, computed with the rules of src/customer_intelligence."""
+    annual_margin: float = Field(..., description='Estimated yearly margin for the bank, EUR')
+    clv: float = Field(..., description='Customer lifetime value at the predicted churn risk, EUR (5 years)')
+    clv_potential: float = Field(..., description='CLV if the customer stays like a healthy customer, EUR')
+    value_tier: str
+    expected_value_loss: float = Field(..., description='Churn probability x potential CLV, EUR')
+    priority: str
+    is_high_priority: bool = Field(..., description='P1 or P2 and the expected saving beats the cost')
+    retention_cost: float
+    expected_net_benefit: float
+    recommended_action: str
+    recommended_offer: str
+    recommended_channel: str
+    priority_rank: Optional[int] = Field(None, description='Rank among high-priority customers of the bank')
+
+
 class Prediction(BaseModel):
     customer_id: Optional[int] = None
-    churn_score: float = Field(..., description='Model score from 0 to 1, not a calibrated probability')
-    churn_prediction: int
+    churn_probability: float = Field(..., description='Churn probability corrected for the class weights '
+                                                      'used in training; risk tiers are set on it')
+    churn_score: float = Field(..., description='Raw model score from 0 to 1 (trained with balanced weights)')
+    churn_prediction: int = Field(..., description='Model decision at score 0.5, as in the model evaluation')
     risk_tier: str
     risk_percentile: float = Field(..., description='Share of the customer base with a lower or equal score')
     segment_id: int
-    segment_name: str
+    segment_name: str = Field(..., description='Persona from the Customer Intelligence module')
+    intelligence: Intelligence
     top_factors: Optional[List[Factor]] = None
     model_version: str
 
