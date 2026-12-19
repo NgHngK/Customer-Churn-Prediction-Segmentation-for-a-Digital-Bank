@@ -25,6 +25,8 @@ venv/
 # System files
 .DS_Store
 Thumbs.db
+Bank Customer Churn Prediction.csv
+latex/
 
 # Project datasets
 !data/**/*.csv
