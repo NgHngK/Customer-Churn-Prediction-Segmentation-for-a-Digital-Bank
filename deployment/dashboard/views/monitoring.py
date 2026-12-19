@@ -156,12 +156,12 @@ with st.expander('Retraining policy'):
     policy = pd.DataFrame([
         ('Feature drift', f"PSI ≥ {t['feature_psi_threshold']} on {t['drift_share_warning']:.0%} of features",
          f"PSI ≥ {t['feature_psi_threshold']} on {t['drift_share_retrain']:.0%} of features"),
-        ('Key feature drift', f"Any of the {t['key_features_count']} most important features drifts", '—'),
+        ('Key feature drift', f"Any of the {t['key_features_count']} most important features drifts", ''),
         ('Prediction drift', f"Score PSI ≥ {t['score_psi_warning']}", f"Score PSI ≥ {t['score_psi_retrain']}"),
         ('ROC-AUC', f"{t['roc_auc_drop_warning']} below baseline", f"{t['roc_auc_drop_retrain']} below baseline"),
-        ('PR-AUC', '—', f"{t['pr_auc_drop_retrain']} below baseline"),
-        ('Recall', '—', f"Below {t['recall_min']}"),
-        ('Missing values', f"Rate rises by {t['missing_rate_increase_warning']:.0%}", '—'),
+        ('PR-AUC', '', f"{t['pr_auc_drop_retrain']} below baseline"),
+        ('Recall', '', f"Below {t['recall_min']}"),
+        ('Missing values', f"Rate rises by {t['missing_rate_increase_warning']:.0%}", ''),
         ('Small samples', f"Below {t['psi_min_rows']} rows: KS and chi-square tests, p < {t['small_sample_p_value']}",
          'Not used'),
     ], columns=['Check', 'Warning', 'Retrain'])
