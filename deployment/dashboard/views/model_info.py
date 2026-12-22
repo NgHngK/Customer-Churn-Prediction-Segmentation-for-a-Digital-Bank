@@ -33,7 +33,7 @@ a.dataframe(pd.DataFrame(info['risk_tiers'].items(), columns=['Risk tier', 'Rule
 b.dataframe(pd.DataFrame(info['priorities'].items(), columns=['Priority', 'Action']), hide_index=True,
             use_container_width=True)
 st.markdown(f"The model was trained with balanced class weights. Its raw score is converted to a churn probability "
-            f"by correcting for the training churn rate ({info['train_churn_rate']:.1%}); risk tiers use that "
+            f"by correcting for the training churn rate ({info['train_churn_rate']:.1%}). Risk tiers use that "
             'probability. Test metrics above use the raw score at 0.5.')
 
 st.markdown('#### Segmentation model')

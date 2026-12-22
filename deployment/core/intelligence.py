@@ -3,7 +3,7 @@
 The formulas and settings come from the Customer Intelligence module in
 src/customer_intelligence. They are imported, not copied, so the API gives the same
 numbers as that module's output and follows any change made there. The module itself
-writes results for the 10,000 known customers only; this file applies the same rules
+writes results for the 10,000 known customers only. This file applies the same rules
 to new customers and what-if scenarios.
 """
 import sys

@@ -16,7 +16,7 @@ def _setting(name, default=None):
 
 
 API_URL = _setting('API_URL', 'http://localhost:8000').rstrip('/')
-# Link shown to users for HTML reports; the API may be reached internally by another name
+# Link shown to users for HTML reports. The dashboard may reach the API by another name
 PUBLIC_API_URL = (_setting('PUBLIC_API_URL') or API_URL).rstrip('/')
 TIMEOUT = 90  # free-tier services can take time to wake up
 

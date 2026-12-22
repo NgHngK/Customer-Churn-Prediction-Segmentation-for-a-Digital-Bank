@@ -25,10 +25,10 @@ with c1:
 with c2:
     perf = latest.get('performance', {})
     ui.stat('ROC-AUC, latest month', f"{perf.get('roc_auc', float('nan')):.3f}",
-            f"Baseline {base['roc_auc']:.3f}; retrain below {base['roc_auc'] - t['roc_auc_drop_retrain']:.3f}")
+            f"Baseline {base['roc_auc']:.3f}, retrain below {base['roc_auc'] - t['roc_auc_drop_retrain']:.3f}")
 with c3:
     ui.stat('Recall, latest month', f"{perf.get('recall', float('nan')):.3f}",
-            f"Baseline {base['recall']:.3f}; retrain below {t['recall_min']:.2f}")
+            f"Baseline {base['recall']:.3f}, retrain below {t['recall_min']:.2f}")
 with c4:
     ui.stat('Features drifted, latest month', f"{latest['drift_share']:.0%}",
             f"Warning at {t['drift_share_warning']:.0%}, retrain at {t['drift_share_retrain']:.0%}")

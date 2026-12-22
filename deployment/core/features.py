@@ -38,7 +38,7 @@ def _ratio(numerator, denominator):
 def derive_features(raw: pd.DataFrame) -> pd.DataFrame:
     """Add the engineered columns to a table of raw customer fields."""
     df = raw.copy()
-    # JSON nulls arrive as None in object columns; the models need real numbers or NaN
+    # JSON nulls arrive as None in object columns. The models need real numbers or NaN
     for column in df.columns:
         if column not in CATEGORICAL_FIELDS:
             df[column] = pd.to_numeric(df[column], errors='coerce')

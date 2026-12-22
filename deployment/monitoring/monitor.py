@@ -2,7 +2,7 @@
 
 Reference data: the training customers, scored by the deployed model.
 Current data: a batch of customers (simulated month or logged API requests).
-Evidently computes PSI per feature and builds the HTML report; the triggers in
+Evidently computes PSI per feature and builds the HTML report. The triggers in
 thresholds.json turn the numbers into OK / WARNING / RETRAIN.
 """
 from functools import lru_cache
@@ -83,7 +83,7 @@ def evaluate_batch(current_raw, report_path=None):
     current = prepare(current_raw, scorer)
     with_labels = 'churn' in current and current['churn'].nunique() == 2
     feature_names = monitored_features(scorer)
-    # PSI is unstable on mostly empty columns; those are checked by missing rate only
+    # PSI is unstable on mostly empty columns, so those are checked by missing rate only
     filled = reference[feature_names].notna().mean()
     drift_features = [c for c in feature_names if filled[c] >= thresholds['min_filled_share_for_psi']]
     sparse_features = [c for c in feature_names if c not in drift_features]

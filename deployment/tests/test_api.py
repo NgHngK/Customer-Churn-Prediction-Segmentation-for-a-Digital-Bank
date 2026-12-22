@@ -137,7 +137,7 @@ def test_monitoring_summary(client):
 
 
 def test_small_samples_do_not_raise_false_retrain(customers):
-    """PSI is noisy on small batches; unchanged data must never trigger RETRAIN."""
+    """PSI is noisy on small batches, so unchanged data must never trigger RETRAIN."""
     from monitoring.monitor import evaluate_batch
 
     test = customers[customers['split'] == 'test']
