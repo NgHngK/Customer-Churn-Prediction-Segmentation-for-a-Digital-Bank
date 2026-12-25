@@ -8,7 +8,7 @@ The 10,000 customers, their 12 columns and their churn labels come from the Kagg
 python data_engineering/generate_synthetic.py
 python data_engineering/clean_and_merge.py
 python data_engineering/validate_data.py
-python eda/build_features.py
+python data_engineering/build_features.py
 ```
 
 | Folder | Content |
