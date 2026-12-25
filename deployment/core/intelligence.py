@@ -1,7 +1,7 @@
 """Customer Intelligence (CLV, priority, retention actions) for any scored customer.
 
 The formulas and settings come from the Customer Intelligence module in
-src/customer_intelligence. They are imported, not copied, so the API gives the same
+customer_intelligence. They are imported, not copied, so the API gives the same
 numbers as that module's output and follows any change made there. The module itself
 writes results for the 10,000 known customers only. This file applies the same rules
 to new customers and what-if scenarios.
@@ -16,13 +16,13 @@ from . import config
 if str(config.PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(config.PROJECT_ROOT))
 
-from src.customer_intelligence import config as ci_config  # noqa: E402
-from src.customer_intelligence.clv import add_clv  # noqa: E402
-from src.customer_intelligence.kpi import add_retention_economics, portfolio_kpis  # noqa: E402
-from src.customer_intelligence.prioritization import PRIORITY_MATRIX, risk_tier  # noqa: E402
-from src.customer_intelligence.recommendation import (  # noqa: E402
+from customer_intelligence import config as ci_config  # noqa: E402
+from customer_intelligence.rules.clv import add_clv  # noqa: E402
+from customer_intelligence.rules.economics import add_retention_economics, portfolio_kpis  # noqa: E402
+from customer_intelligence.rules.priority import PRIORITY_MATRIX, risk_tier  # noqa: E402
+from customer_intelligence.rules.recommendation import (  # noqa: E402
     PERSONA_STRATEGIES, PRIORITY_ACTIONS, add_recommended_action)
-from src.customer_intelligence.segment_analysis import name_personas  # noqa: E402
+from customer_intelligence.rules.segments import name_personas  # noqa: E402
 
 # Final dataset: one churn label per year
 PERIODS_PER_YEAR = ci_config.SOURCES['merged']['periods_per_year']
@@ -40,7 +40,7 @@ COLUMNS = ['churn_probability', 'risk_tier', 'persona', 'annual_margin', 'clv', 
 def to_probability(scores, train_churn_rate):
     """Undo the balanced class weights so the score matches the real churn level.
 
-    Same formula as models_bridge.to_probability in src/customer_intelligence.
+    Same formula as to_probability in customer_intelligence/inputs/models_bridge.py.
     """
     churn = np.asarray(scores, dtype=float) * train_churn_rate
     return churn / (churn + (1 - np.asarray(scores, dtype=float)) * (1 - train_churn_rate))

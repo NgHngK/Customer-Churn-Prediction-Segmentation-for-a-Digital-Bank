@@ -78,7 +78,7 @@ class Factor(BaseModel):
 
 
 class Intelligence(BaseModel):
-    """Customer Intelligence fields, computed with the rules of src/customer_intelligence."""
+    """Customer Intelligence fields, computed with the rules of customer_intelligence."""
     annual_margin: float = Field(..., description='Estimated yearly margin for the bank, EUR')
     clv: float = Field(..., description='Customer lifetime value at the predicted churn risk, EUR (5 years)')
     clv_potential: float = Field(..., description='CLV if the customer stays like a healthy customer, EUR')

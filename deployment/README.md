@@ -76,7 +76,7 @@ The churn model was trained with balanced class weights. Because of this, its ra
 
 ## Customer Intelligence
 
-The rules for customer value and retention priority come from `src/customer_intelligence`. `core/intelligence.py` imports these rules instead of copying them. This way the API gives the same CLV, risk tier, value tier, priority (P1 to P4) and recommended action as that module. The module saves results only for the 10,000 existing customers. The API applies the same rules when it scores, so new customers, uploaded files and what-if scenarios also get a priority and an action. One of the tests checks that the API matches the module output for all 10,000 customers.
+The rules for customer value and retention priority come from `customer_intelligence`. `core/intelligence.py` imports these rules instead of copying them. This way the API gives the same CLV, risk tier, value tier, priority (P1 to P4) and recommended action as that module. The module saves results only for the 10,000 existing customers. The API applies the same rules when it scores, so new customers, uploaded files and what-if scenarios also get a priority and an action. One of the tests checks that the API matches the module output for all 10,000 customers.
 
 ## Monitoring
 
