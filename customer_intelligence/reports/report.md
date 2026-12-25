@@ -187,11 +187,13 @@ Full lists: `customer_intelligence/outputs/<merged|synthetic>/high_priority_cust
 |---|---|
 | Declining, high priority (final, 811) | Contact while they still use the account: close open complaints and refund failed payments first, then an offer; RM call for P1 |
 | Dormant with a balance (final, 374) | Phone win-back for P1, email/SMS for the rest; resolve past complaints, then a reactivation bonus |
-| Light-use, high priority (final, 577) | Second-product journey through digital channels; calls only for P1 |
+| Light-use, high priority (final, 577) | Second-product journey for single-product customers, salary transfer or cashback for the others; digital channels, calls only for P1 |
 | Engaged Core, high priority (final, 340) | Personal contact as soon as risk rises; loyalty benefits tied to balance |
 | 3+ complaints (both) | Service recovery before any sales offer |
 | Declining transactions (both) | Automatic alert for medium- and high-risk customers |
 | Single product (both) | Test a suitable second product |
+| 3+ products (both) | Review of current products, no new product |
+| Open complaint (both) | Resolve it first; the offer follows after it is closed |
 
 Where balances are small, as in the synthetic dataset, use digital offers by default because contact costs take more of the benefit. In every case, keep a control group to measure the real save rate, and measure dormant customers separately.
 

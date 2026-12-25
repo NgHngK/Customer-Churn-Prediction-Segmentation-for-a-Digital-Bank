@@ -65,7 +65,8 @@ def test_intelligence_matches_module_output():
     ours = get_scorer().customers.set_index('customer_id').loc[expected.index]
     for column in ['churn_probability', 'clv', 'clv_potential', 'expected_value_loss', 'expected_net_benefit']:
         assert (ours[column] - expected[column]).abs().max() < 1e-6, column
-    for column in ['risk_tier', 'value_tier', 'persona', 'priority', 'is_high_priority', 'recommended_action']:
+    for column in ['risk_tier', 'value_tier', 'persona', 'priority', 'is_high_priority', 'recommended_action',
+                   'recommended_offer']:
         assert (ours[column].astype(str) == expected[column].astype(str)).all(), column
     assert (ours['priority_rank'].fillna(-1).astype(int) == expected['priority_rank'].fillna(-1).astype(int)).all()
 
@@ -81,6 +82,27 @@ def test_new_customer_gets_intelligence(client, customers):
     assert intel['clv_potential'] > 0 and intel['recommended_action']
     assert intel['priority_rank'] is None
     assert 0 <= body['churn_probability'] <= body['churn_score'] <= 1
+
+
+def test_offer_fits_products_and_open_complaints(client, customers):
+    from core.scoring import get_scorer
+
+    scored = get_scorer().customers
+    offer, action = scored['recommended_offer'], scored['recommended_action']
+    second_product = offer.str.contains('second product')
+    is_open = scored['unresolved_complaints_12m'] > 0
+    assert second_product.any()
+    assert (scored.loc[second_product, 'products_number'] == 1).all()
+    assert (offer.str.contains('no new product') == (scored['products_number'] >= 3)).all()
+    assert (action.str.startswith('Resolve the open complaint first') == is_open).all()
+    assert (offer.str.startswith('After the complaint is closed') == is_open).all()
+
+    light = scored[(scored['persona'] == 'Light-use Customers') & (scored['products_number'] == 1) & ~is_open]
+    row = record(customers[customers['customer_id'] == light['customer_id'].iloc[0]].iloc[0])
+    row.update(products_number=2, complaints_12m=1, unresolved_complaints_12m=1, avg_pending_days=10.0)
+    intel = client.post('/predict', json=row, params={'explain': False}).json()['intelligence']
+    assert 'second product' not in intel['recommended_offer']
+    assert intel['recommended_action'].startswith('Resolve the open complaint first')
 
 
 def test_lookup(client, customers):

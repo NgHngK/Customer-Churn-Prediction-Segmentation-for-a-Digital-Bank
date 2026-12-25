@@ -31,7 +31,7 @@ PERSONA_STRATEGIES = {
     ),
     "Light-use Customers": dict(
         objective="Deepen the relationship of customers with low but steady usage",
-        strategy="Second-product journey (savings account or card), salary transfer, usage nudges; service recovery for complainers",
+        strategy="Second-product journey (savings account or card) for single-product customers, salary transfer, usage nudges; service recovery for complainers",
         offer="Bundled second product, salary-transfer bonus, cashback on card spend",
         channel="In-app and email; RM call only for P1",
         kpi="Products per customer, transactions per month, churn rate",
@@ -59,16 +59,34 @@ PRIORITY_ACTIONS = {
     "P4 - Low touch": "Standard communications only",
 }
 
+OFFERS_WITHOUT_NEW_PRODUCT = {
+    "Mainstream Active Customers": "Savings rate bonus, salary-switch bonus",
+    "Light-use Customers": "Salary-transfer bonus, cashback on card spend",
+}
+PRODUCT_REVIEW = "Review of current products, no new product"
+COMPLAINT_FIRST = "Resolve the open complaint first"
+
 
 def _strategy(persona: str) -> dict:
     base = persona.rstrip("0123456789 ")
     return PERSONA_STRATEGIES.get(base, {})
 
 
+def _offer(persona: str, products: int, open_complaint: bool) -> str:
+    offer = _strategy(persona).get("offer", "")
+    if products >= 2:
+        offer = OFFERS_WITHOUT_NEW_PRODUCT.get(persona.rstrip("0123456789 "), offer)
+    if products >= 3:
+        offer = f"{PRODUCT_REVIEW}; {offer}"
+    return f"After the complaint is closed: {offer}" if open_complaint else offer
+
+
 def add_recommended_action(df: pd.DataFrame) -> pd.DataFrame:
     out = df.copy()
-    out["recommended_action"] = out["priority"].map(PRIORITY_ACTIONS)
-    out["recommended_offer"] = out["persona"].map(lambda p: _strategy(p).get("offer", ""))
+    open_complaint = out["unresolved_complaints_12m"] > 0
+    action = out["priority"].map(PRIORITY_ACTIONS)
+    out["recommended_action"] = action.mask(open_complaint, COMPLAINT_FIRST + ". " + action)
+    out["recommended_offer"] = [_offer(*row) for row in zip(out["persona"], out["products_number"], open_complaint)]
     out["recommended_channel"] = out["persona"].map(lambda p: _strategy(p).get("channel", ""))
     return out
 
