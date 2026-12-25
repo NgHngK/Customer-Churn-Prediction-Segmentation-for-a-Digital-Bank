@@ -25,6 +25,21 @@
     "tx_last3_vs_before",
     "login_last3_vs_before"
   ],
+  "Behavior compact": [
+    "recency_days",
+    "avg_monthly_tx_2025",
+    "avg_monthly_amount_2025",
+    "avg_monthly_logins_2025",
+    "mobile_tx_share",
+    "tx_trend_slope_12m",
+    "login_trend_slope_12m",
+    "avg_monthly_complaints",
+    "failed_tx_rate",
+    "avg_payment",
+    "tx_cv_12m",
+    "net_cashflow_12m",
+    "tx_q4_vs_q3_ratio"
+  ],
   "Merged": [
     "recency_days",
     "avg_monthly_tx_2025",

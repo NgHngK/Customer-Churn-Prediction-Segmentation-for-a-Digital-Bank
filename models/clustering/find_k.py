@@ -11,6 +11,7 @@ from checkpoint_utils import slug
 EXPERIMENTS = [
     ('Kaggle', 'Kaggle', 'log_clip', None),
     ('Behavior', 'Behavior', 'log_clip', None),
+    ('Behavior compact', 'Behavior compact', 'log_clip', None),
     ('Merged', 'Merged', 'log_clip', None),
     ('Selected', 'Selected', 'log_clip', None),
     ('Selected', 'Selected', 'standard', None),

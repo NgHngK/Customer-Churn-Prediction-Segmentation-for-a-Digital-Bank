@@ -7,6 +7,7 @@ DATA_PATH = PROJECT_ROOT / "data" / "processed"
 MODELS_DIR: Path = PROJECT_ROOT / "models"
 CLUSTERING_RESULTS_FILE: Path = MODELS_DIR / "clustering" / "results_clustering.json"
 CLASSIFICATION_RESULTS_FILE: Path = MODELS_DIR / "classification" / "results_classification.json"
+CLASSIFICATION_TEST_FILE: Path = MODELS_DIR / "classification" / "results_test.json"
 CLASSIFICATION_FEATURES_FILE: Path = MODELS_DIR / "classification" / "selected_features.json"
 OUTPUT_ROOT: Path = PACKAGE_DIR / "outputs"
 REPORTS_DIR: Path = PACKAGE_DIR / "reports"
@@ -42,6 +43,7 @@ BASELINE_ANNUAL_RETENTION = 0.85
 
 DORMANT_SHARE = 0.5
 PERSONA_TOLERANCE = 0.10
+DECLINE_SLOPE = -0.03
 
 HIGH_RISK_THRESHOLD = 0.35
 MEDIUM_RISK_THRESHOLD = 0.15

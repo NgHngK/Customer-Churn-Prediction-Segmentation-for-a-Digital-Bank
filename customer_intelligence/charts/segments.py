@@ -6,7 +6,7 @@ from sklearn.decomposition import PCA
 
 from customer_intelligence import config
 from customer_intelligence.charts.data import CIData
-from customer_intelligence.charts.style import FEATURE_NAMES, GRID, TEXT, TEXT_2, eur, persona_legend
+from customer_intelligence.charts.style import FEATURE_NAMES, TEXT, TEXT_2, eur, persona_legend
 
 
 def segment_size(d: CIData):
@@ -43,38 +43,32 @@ def behaviour_zscore(d: CIData):
     return fig
 
 
-def persona_naming_rule(d: CIData, sample: int = 3000):
-    df = pd.concat([g.sample(min(sample, len(g)), random_state=0)
-                    for _, g in d.df.groupby("persona")])
-    mx = d.df["avg_monthly_logins_2025"].mean()
-    tol = config.PERSONA_TOLERANCE
-    fig, ax = plt.subplots(figsize=(8, 6))
-    ax.axvspan(mx * (1 - tol), mx * (1 + tol), color=GRID, alpha=0.6, lw=0)
+def persona_naming_rule(d: CIData, sample: int = 1500):
+    x, y = "avg_monthly_tx_2025", "tx_trend_slope_12m"
+    df = pd.concat([g.sample(min(sample, len(g)), random_state=0) for _, g in d.df.groupby("persona")])
+    centres = d.df[["persona", x, y, "is_dormant"]].groupby("persona").mean()
+    fig, ax = plt.subplots(figsize=(8, 5.5))
     for p in d.personas:
         s = df[df["persona"] == p]
-        ax.scatter(s["avg_monthly_logins_2025"], s["recency_days"], s=8,
-                   alpha=0.3, color=d.color(p), lw=0)
-    g = d.df.groupby("persona")
-    centres = g[["avg_monthly_logins_2025", "recency_days", "is_dormant"]].mean()
-    for p, (cx, cy, dormant) in centres.reindex(d.personas).iterrows():
-        ax.scatter(cx, cy, s=180, color=d.color(p), edgecolor="white", lw=2, zorder=5)
-        ax.annotate(f"Centroid: {p}\n{cx:.1f} logins / month, {cy:.0f} days since last\n"
-                    f"transaction, {dormant:.1%} dormant", (cx, cy),
-                    xytext=(14, 8), textcoords="offset points", fontsize=9, color=TEXT,
-                    fontweight="bold", zorder=6)
-    ax.axvline(mx, color=TEXT_2, ls="--", lw=1)
-    ax.axhline(60, color=TEXT_2, ls="--", lw=1)
-    xmax = d.df["avg_monthly_logins_2025"].quantile(0.99)
-    ymax = d.df["recency_days"].max() * 1.03
+        ax.scatter(s[x], s[y], s=8, alpha=0.25, color=d.color(p), lw=0)
+    for p, row in centres.reindex(d.personas).iterrows():
+        ax.scatter(row[x], row[y], s=180, color=d.color(p), edgecolor="white", lw=2, zorder=5)
+    mean = d.df[x].mean()
+    ax.axvline(mean, color=TEXT_2, ls="--", lw=1)
+    ax.axhline(config.DECLINE_SLOPE, color=TEXT_2, ls="--", lw=1)
+    xmax = d.df[x].quantile(0.99)
     ax.set_xlim(0, xmax)
-    ax.set_ylim(-4, ymax)
-    ax.text(mx, ymax, f" avg = {mx:.1f} (band: ±{tol:.0%})", color=TEXT_2, fontsize=8, va="top")
-    ax.text(xmax, 62, "dormant: more than 60 days without a transaction ", color=TEXT_2,
-            fontsize=8, ha="right", va="bottom")
-    ax.set_xlabel("App logins / month")
-    ax.set_ylabel("Days since last transaction")
-    ax.set_title("Persona naming rule: mostly dormant, or activity close to the average")
-    persona_legend(ax, d, loc="upper left", bbox_to_anchor=(0, -0.1), ncol=2)
+    ax.set_ylim(-0.4, 0.2)
+    ax.text(mean, 0.19, f" portfolio average {mean:.1f}", color=TEXT_2, fontsize=8, va="top")
+    ax.text(xmax, config.DECLINE_SLOPE - 0.005, f"declining: {config.DECLINE_SLOPE:.0%} a month or lower ",
+            color=TEXT_2, fontsize=8, ha="right", va="top")
+    ax.set_xlabel("Transactions / month")
+    ax.set_ylabel("12-month transaction trend (change per month)")
+    ax.set_title("Persona naming rule (large points: segment averages)")
+    handles = [plt.Rectangle((0, 0), 1, 1, color=d.color(p)) for p in d.personas]
+    labels = [f"{p}: {centres.loc[p, x]:.1f} transactions, trend {centres.loc[p, y]:+.1%}, "
+              f"{centres.loc[p, 'is_dormant']:.0%} dormant" for p in d.personas]
+    ax.legend(handles, labels, loc="upper left", bbox_to_anchor=(0, -0.12))
     return fig
 
 

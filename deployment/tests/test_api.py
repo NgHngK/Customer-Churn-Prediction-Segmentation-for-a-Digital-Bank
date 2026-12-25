@@ -127,7 +127,7 @@ def test_customers_and_portfolio(client):
     assert all(c['risk_tier'] == 'High' for c in body['customers'])
     summary = client.get('/portfolio/summary').json()
     assert summary['customers'] == 10000
-    assert len(summary['segments']) == 2
+    assert len(summary['segments']) == 4
     assert sum(summary['priorities'].values()) == 10000
     ranked = client.get('/customers', params={'sort': 'priority', 'high_priority_only': True, 'limit': 5}).json()
     assert [c['priority_rank'] for c in ranked['customers']] == [1, 2, 3, 4, 5]

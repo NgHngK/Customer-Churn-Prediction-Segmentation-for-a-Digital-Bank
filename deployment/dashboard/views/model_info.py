@@ -10,8 +10,8 @@ algorithm = {'XGBClassifier': 'XGBoost'}.get(churn['algorithm'], churn['algorith
 
 ui.page_header('About the model', 'How the scores are made, how good they are and what the data covers.')
 
-ui.section('Churn model', f"{algorithm} with {len(churn['features'])} inputs, chosen by ROC-AUC over logistic regression "
-                          'and random forest. Measured on 2,000 test customers.')
+ui.section('Churn model', f"{algorithm} with {len(churn['features'])} inputs, chosen by cross-validation over logistic regression "
+                          'and random forest. Measured once on 2,000 test customers.')
 ui.kpis([
     ('ROC-AUC', f"{metrics['roc_auc']:.3f}", 'Ranks a churner above a non-churner'),
     ('Recall', f"{metrics['recall']:.1%}", 'Churners the model finds'),

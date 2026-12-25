@@ -15,6 +15,8 @@ PROFILE_COLUMNS = [
 def _persona(row: pd.Series, overall: pd.Series) -> str:
     if row["is_dormant"] >= config.DORMANT_SHARE:
         return "Dormant Customers"
+    if row["tx_trend_slope_12m"] <= config.DECLINE_SLOPE:
+        return "Declining Customers"
     activity = ["avg_monthly_logins_2025", "avg_monthly_tx_2025"]
     if ((row[activity] / overall[activity] - 1).abs() <= config.PERSONA_TOLERANCE).all():
         return "Mainstream Active Customers"

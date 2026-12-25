@@ -6,7 +6,7 @@ The app is at https://churn-retention-desk.streamlit.app and the API is at https
 
 ## Overview
 
-The API uses the two models chosen by the model team and does not train them again. The churn model is XGBoost with 38 filtered features. It has a test ROC-AUC of 0.888, PR-AUC of 0.764 and recall of 0.791. The segmentation model is K-Means with K = 2 on 20 features. Input data goes through `models/inference.py`, which is the same preprocessing the model team used. The engineered features are rebuilt from the raw fields with the same formulas and rounding as the data pipeline. Because of this, the deployed scores are the same as the scores of the saved model for all 10,000 customers.
+The API uses the two models chosen by the model team and does not train them again. The churn model is XGBoost with 38 filtered features. It has a test ROC-AUC of 0.891, PR-AUC of 0.764 and recall of 0.794. The segmentation model is K-Means with K = 4 on 13 behavior features. Input data goes through `models/inference.py`, which is the same preprocessing the model team used. The engineered features are rebuilt from the raw fields with the same formulas and rounding as the data pipeline. Because of this, the deployed scores are the same as the scores of the saved model for all 10,000 customers.
 
 | Folder | Content |
 | --- | --- |
@@ -107,7 +107,7 @@ The reference data is the 8,000 customers in the training split. There is no dat
 | 2026-05 | A deposit rate war makes large-balance customers leave while their activity looks normal | RETRAIN |
 | 2026-06 | The app launch and the rate war happen in the same month | RETRAIN |
 
-May is the most interesting month. The inputs hardly change and no drift is found, but ROC-AUC drops from 0.888 to 0.798 and recall drops to 0.596. A drift check alone would not catch this, so model performance is checked as well.
+May is the most interesting month. The inputs hardly change and no drift is found, but ROC-AUC drops from 0.891 to 0.796 and recall drops to 0.606. A drift check alone would not catch this, so model performance is checked as well.
 
 The thresholds are stored in `monitoring/thresholds.json`.
 
@@ -127,4 +127,4 @@ PSI is not reliable on small samples and gives false alarms. For batches with fe
 
 ## Limitations
 
-The behavior data and the 2026 months are simulated, so the results describe the simulation and not real customers. The two segments are very different in size, with 538 and 9,462 customers. CLV, retention costs and save rates are based on business assumptions. The prediction log is a SQLite file inside the container and is deleted when the free service restarts.
+The behavior data and the 2026 months are simulated, so the results describe the simulation and not real customers. The four segments overlap (silhouette 0.15), so customers near a border could belong to either group. CLV, retention costs and save rates are based on business assumptions. The prediction log is a SQLite file inside the container and is deleted when the free service restarts.

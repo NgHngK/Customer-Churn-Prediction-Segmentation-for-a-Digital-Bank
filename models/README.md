@@ -2,7 +2,7 @@
 
 **Owner:** Hung
 
-The results below are from the completed experiments on the supplied dataset. Generated files are not included in this package. Run the notebooks and scripts to reproduce the results and create checkpoints.
+The results below are from the completed experiments on the supplied dataset. Run the notebooks and scripts to reproduce the results and create checkpoints.
 
 ## Overview
 
@@ -10,13 +10,13 @@ We use the Kaggle dataset and synthetic customer behavior data for customer segm
 
 ## Customer segmentation
 
-We compare K-Means and E-Means across 11 input and preprocessing configurations and K values from 2 to 12, giving 242 experiments. K-Means with 20 selected features, StandardScaler and K = 2 is selected. It achieves Silhouette Score of 0.4055, Reference Silhouette of 0.3064 and stability of 0.9995. The smaller cluster contains 538 customers with low activity and a churn rate of about 44.1%. The remaining 9,462 customers have a churn rate of about 19.0%. The difference in cluster sizes limits the detail of the segmentation.
+We compare K-Means and E-Means across 12 input configurations and K from 2 to 12, giving 264 experiments. The final model is K-Means with 13 behavior features and K = 4, the most detailed solution that stays stable when it is refitted on 20 samples (average 0.97). The segments are Engaged Core, Light-use, Declining and Dormant, with churn rates of 12%, 15%, 32% and 44%.
 
 See [clustering](clustering/README.md) for the full comparison.
 
 ## Churn prediction
 
-We compare Logistic Regression, Random Forest and XGBoost across eight input configurations. XGBoost with 38 filtered features has the highest ROC-AUC (0.8883) and PR-AUC (0.7645). The 17-feature XGBoost model achieves a similar ROC-AUC of 0.8879. PCA reduces input dimensions but does not improve ROC-AUC in these tests. Random Forest offers higher precision at lower recall in the full merged configuration.
+We compare Logistic Regression, Random Forest and XGBoost across eight input configurations with 5-fold cross-validation. XGBoost with 38 filtered features is selected (cross-validated ROC-AUC 0.8906). On the test set it reaches ROC-AUC of 0.8906, PR-AUC of 0.7642 and recall of 0.7936.
 
 See [classification](classification/README.md) and [feature analysis](feature_analysis/README.md) for details. The results are based on synthetic behavior data and require independent evaluation before real-world use.
 
@@ -28,10 +28,11 @@ From the project root, install the dependencies:
 python -m pip install -r models/requirements.txt
 ```
 
-Run `feature_analysis/analyze_features.ipynb`, `clustering/feature_selection.ipynb`, `clustering/main.py`, `clustering/ablation_study.ipynb`, `classification/feature_selection.ipynb`, `classification/main.py` and `classification/ablation_study.ipynb` in that order. Run the main scripts from the project root:
+Run `feature_analysis/analyze_features.ipynb`, `clustering/feature_selection.ipynb`, `clustering/main.py`, `clustering/ablation_study.ipynb`, `classification/feature_selection.ipynb`, `classification/tune.py`, `classification/main.py` and `classification/ablation_study.ipynb` in that order. Run the main scripts from the project root:
 
 ```bash
 python models/clustering/main.py
+python models/classification/tune.py
 python models/classification/main.py
 ```
 

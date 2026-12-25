@@ -5,6 +5,8 @@ import sys
 import pandas as pd
 from threadpoolctl import threadpool_limits
 
+from evaluation import resampled_stability
+from model import train_kmeans
 from segments import profile_clusters
 from visualization import visualize, plot_metrics
 
@@ -17,13 +19,26 @@ from inference import transform
 from find_k import run_search
 
 
-def select_model(results):
-    candidates = results[results['selected'] & (results['dataset'] != 'Kaggle')]
-    stable = candidates[(candidates['stability'] >= .75) & (candidates['min_cluster_share'] >= .05)]
+FINAL_SET = 'Behavior compact'
+MIN_STABILITY = .95
+MIN_SHARE = .05
 
-    if not stable.empty:
-        candidates = stable
-    return candidates.sort_values(['reference_silhouette', 'stability'], ascending=False).iloc[0]
+
+def select_model(results, df, folder):
+    rows = results[(results['dataset'] == FINAL_SET) & (results['model'] == 'K-Means') & (results['k'] <= 8)].copy()
+    for index, row in rows.iterrows():
+        checkpoint = load_checkpoint(checkpoint_path(folder, row))
+        data = transform(df, checkpoint)
+        mean, low = resampled_stability(data, train_kmeans, int(row['k']), checkpoint['labels'])
+        rows.loc[index, ['stability', 'stability_min']] = mean, low
+
+    stable = rows[(rows['stability'] >= MIN_STABILITY) & (rows['min_cluster_share'] >= MIN_SHARE)]
+    best = stable.sort_values('k').iloc[-1]
+    return best, rows
+
+
+def checkpoint_path(folder, row):
+    return folder / slug(row['model']) / slug(row['dataset'] + '_' + row['method']) / f"k_{int(row['k']):02d}.joblib"
 
 
 def main():
@@ -34,10 +49,12 @@ def main():
 
     results, skipped = run_search(df, sets, folder)
 
-    best = select_model(results)
+    with threadpool_limits(limits=2):
+        best, confirmation = select_model(results, df, folder)
     columns = sets[best['source_set']]
-    path = folder / slug(best['model']) / slug(best['dataset'] + '_' + best['method']) / f"k_{int(best['k']):02d}.joblib"
+    path = checkpoint_path(folder, best)
     checkpoint = load_checkpoint(path)
+    checkpoint['metrics'].update(stability=best['stability'], stability_min=best['stability_min'])
     with threadpool_limits(limits=2):
         data = transform(df, checkpoint)
     labels = checkpoint['labels']
@@ -50,6 +67,7 @@ def main():
     summary = {
         'selected_model': best.to_dict(),
         'features': columns,
+        'confirmation': confirmation.to_dict('records'),
         'search': results.to_dict('records'),
         'ablation_best_k': results[results['selected']].to_dict('records'),
         'ablation_fixed_k': results[results['k'].isin([2, 3, 5])].to_dict('records'),

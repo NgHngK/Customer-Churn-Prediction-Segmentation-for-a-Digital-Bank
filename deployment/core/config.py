@@ -26,7 +26,7 @@ MONITORING_DIR = DEPLOYMENT_DIR / 'monitoring'
 THRESHOLDS_PATH = MONITORING_DIR / 'thresholds.json'
 REPORTS_DIR = Path(os.getenv('REPORTS_DIR', MONITORING_DIR / 'reports'))
 
-MODEL_VERSION = os.getenv('MODEL_VERSION', 'xgboost-filtered-38_kmeans-k2')
+MODEL_VERSION = os.getenv('MODEL_VERSION', 'xgboost-filtered-38-tuned_kmeans-k4')
 
 # Decision threshold on the raw churn score used in the model evaluation. The
 # classifier was trained with balanced class weights, so the raw score is higher than

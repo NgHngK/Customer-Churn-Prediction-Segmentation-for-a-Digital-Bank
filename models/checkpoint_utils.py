@@ -12,6 +12,7 @@ def run_directory(here, dataset):
     digest = hashlib.sha256()
     files = [Path(dataset), here / 'selected_features.json']
     files += sorted(here.glob('*.py'))
+    files += sorted(here.glob('tuning.json'))
     files += [here.parent / 'checkpoint_utils.py', here.parent / 'inference.py']
     for path in files:
         digest.update(path.name.encode())

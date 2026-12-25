@@ -35,7 +35,7 @@ CSS = f'''
 [class*="st-key-grid-"] [data-testid="stHorizontalBlock"] {{ flex-wrap: wrap; }}
 [class*="st-key-grid-"] [data-testid="stColumn"] {{ flex: 1 1 var(--col, 220px); min-width: var(--col, 220px); }}
 [class*="st-key-grid-half"] {{ --col: 380px; }}
-.st-key-grid-half-strategy {{ --col: 300px !important; }}
+.st-key-grid-half-strategy {{ --col: 400px !important; }}
 [class*="st-key-grid-filters"] {{ --col: 150px; }}
 [data-testid="stMain"] button, [data-testid="stMain"] a {{ transition: background-color .15s ease, border-color .15s ease; }}
 [data-testid="stMain"] button:focus-visible, [data-testid="stMain"] a:focus-visible,

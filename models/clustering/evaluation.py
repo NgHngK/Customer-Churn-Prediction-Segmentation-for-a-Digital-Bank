@@ -11,6 +11,16 @@ def evaluate(data, centroids, labels):
             'min_cluster_share': np.bincount(labels, minlength=len(centroids)).min() / len(labels)}
 
 
+def resampled_stability(data, train, k, labels, repeats=20):
+    scores = []
+    for i in range(repeats):
+        rng = np.random.default_rng(100 + i)
+        sample = rng.choice(len(data), int(.8 * len(data)), replace=False)
+        centers, _ = train(data[sample], k, seed=43 + i)
+        scores.append(adjusted_rand_score(labels, pairwise_distances_argmin(data, centers)))
+    return float(np.mean(scores)), float(np.min(scores))
+
+
 def find_best_k(data, train, min_k=2, max_k=12, reference=None, checkpoint_dir=None, checkpoint_base=None):
     from checkpoint_utils import load_checkpoint, save_checkpoint
 

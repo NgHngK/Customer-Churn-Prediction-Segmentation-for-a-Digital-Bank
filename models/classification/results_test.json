@@ -1,0 +1,32 @@
+{
+  "cv_accuracy": 0.835,
+  "cv_balanced_accuracy": 0.8069131569569782,
+  "cv_precision": 0.5716182537566077,
+  "cv_recall": 0.7595092024539878,
+  "cv_f1": 0.65227880766322,
+  "cv_roc_auc": 0.8905716982404099,
+  "cv_pr_auc": 0.7440320734088135,
+  "cv_roc_auc_se": 0.0014733731598371978,
+  "dataset": "Filtered",
+  "model": "XGBoost",
+  "features": 38,
+  "encoded_features": 56,
+  "input_dimensions": 56,
+  "pca_target": null,
+  "variance_retained": 1.0,
+  "accuracy": 0.839,
+  "balanced_accuracy": 0.8221040763413645,
+  "precision": 0.5757575757575758,
+  "recall": 0.7936117936117936,
+  "f1": 0.6673553719008265,
+  "roc_auc": 0.8905685346363312,
+  "pr_auc": 0.7641502750979264,
+  "roc_auc_ci": [
+    0.8701,
+    0.9082
+  ],
+  "pr_auc_ci": [
+    0.7254,
+    0.8013
+  ]
+}

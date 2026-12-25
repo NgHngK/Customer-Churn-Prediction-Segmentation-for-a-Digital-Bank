@@ -8,6 +8,13 @@ PERSONA_STRATEGIES = {
         channel="Phone call for P1; email + SMS for the rest (app logins are too rare for in-app messages)",
         kpi="Re-activation rate (a transaction within 60 days), balance retained",
     ),
+    "Declining Customers": dict(
+        objective="Stop the decline while the customer still uses the account",
+        strategy="Early-warning call or message when activity falls: fix open complaints and failed payments first, then make an offer; no cross-selling until the complaint is closed",
+        offer="Fee refund after a service failure, salary-switch bonus, savings rate bonus for customers with a balance",
+        channel="RM call for P1; in-app message and email for the rest",
+        kpi="Transactions vs. previous quarter, complaint resolution time, churn rate",
+    ),
     "Mainstream Active Customers": dict(
         objective="Find and keep the at-risk customers inside a large, mostly healthy base",
         strategy="Target by churn score, not by segment: early-warning trigger on falling transactions, fast complaint resolution, second product for single-product customers, life-stage offers for ages 41-60",
@@ -16,14 +23,14 @@ PERSONA_STRATEGIES = {
         kpi="Churn rate, products per customer, CSAT, transactions vs. previous quarter",
     ),
     "Engaged Core Customers": dict(
-        objective="Protect the active, multi-product customers who hold most of the value",
+        objective="Protect the most active customers, who have the highest average lifetime value",
         strategy="Loyalty benefits that grow with balance and products; fast complaint resolution; personal contact as soon as risk rises",
         offer="Loyalty tier, preferential savings rate, fee-free premium features",
         channel="In-app personalised offers; RM call for P1",
         kpi="Churn rate, balance retained, CSAT",
     ),
     "Light-use Customers": dict(
-        objective="Deepen the relationship of customers with few products and low usage",
+        objective="Deepen the relationship of customers with low but steady usage",
         strategy="Second-product journey (savings account or card), salary transfer, usage nudges; service recovery for complainers",
         offer="Bundled second product, salary-transfer bonus, cashback on card spend",
         channel="In-app and email; RM call only for P1",

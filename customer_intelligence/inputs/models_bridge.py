@@ -29,12 +29,12 @@ def selected_clustering() -> dict:
 
 def selected_classifier() -> dict:
     results = _read_json(config.CLASSIFICATION_RESULTS_FILE)
-    best = max(results, key=lambda r: (r["roc_auc"], r["pr_auc"]))
+    best = next(r for r in results if r["selected"])
     if best["pca_target"] is not None:
         raise NotImplementedError("The selected classifier uses PCA, which is not supported here")
     features = _read_json(config.CLASSIFICATION_FEATURES_FILE)[best["dataset"]]
     return {"model": best["model"], "feature_set": best["dataset"], "features": features,
-            "roc_auc": best["roc_auc"]}
+            "roc_auc": _read_json(config.CLASSIFICATION_TEST_FILE)["roc_auc"]}
 
 
 def clustering_matrix(df: pd.DataFrame) -> np.ndarray:

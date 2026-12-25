@@ -31,11 +31,12 @@ def segments(data: dict, top: int = 8):
             "Expected\nvalue loss": g["expected_value_loss"].sum() / d.df["expected_value_loss"].sum(),
             "High-priority\ncustomers": g["is_high_priority"].sum() / d.df["is_high_priority"].sum(),
         }).reindex(d.personas)
-        y, x, h = np.arange(top), np.arange(shares.shape[1]), 0.38
+        y, x, h = np.arange(top), np.arange(shares.shape[1]), 0.8 / len(d.personas)
+        middle = (len(d.personas) - 1) / 2
         for i, p in enumerate(d.personas):
-            a.barh(y + (0.5 - i) * h, z.loc[p, cols], height=h * 0.92, color=d.color(p), label=p)
-            bars = b.barh(x + (i - 0.5) * 0.4, shares.loc[p], height=0.37, color=d.color(p))
-            b.bar_label(bars, [f"{v:.0%}" for v in shares.loc[p]], fontsize=8, padding=2)
+            a.barh(y + (middle - i) * h, z.loc[p, cols], height=h * 0.92, color=d.color(p), label=p)
+            bars = b.barh(x + (i - middle) * h, shares.loc[p], height=h * 0.92, color=d.color(p))
+            b.bar_label(bars, [f"{v:.0%}" for v in shares.loc[p]], fontsize=6.5, padding=2)
         a.axvline(0, color=style.TEXT_2, lw=0.8)
         a.set_yticks(y, [style.FEATURE_NAMES[c] for c in cols])
         a.grid(axis="y", visible=False)
