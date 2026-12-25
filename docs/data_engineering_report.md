@@ -1,3 +1,5 @@
+> **This report covers the separate standalone dataset** in `data/raw_synthetic/`, used only as a second test of the Customer Intelligence method. The project dataset (Kaggle customers with generated behavior) and its data dictionary are in [kaggle_behavior_data.md](kaggle_behavior_data.md).
+
 # Data Engineering Report — Synthetic Data Generation, Data Dictionary & Data Cleaning
 
 **Project:** Customer Churn Prediction & Segmentation for a Digital Bank  

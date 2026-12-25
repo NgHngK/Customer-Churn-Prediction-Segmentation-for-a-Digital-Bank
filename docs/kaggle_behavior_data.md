@@ -91,6 +91,25 @@ python data_engineering/build_features.py
 | `has_complaint_12m`, `has_csat_rating` | int | 0/1 | Flags |
 | `mobile_tx_share`, `failed_tx_rate` | float | ratio | Share of `tx_count_12m` |
 
+`final_features.csv`: `final_merged` plus 15 columns from `data_engineering/build_features.py`
+
+| Column | Type | Unit | Range | Logic |
+|---|---|---|---|---|
+| `age_group` | string | - | 18-29, 30-39, 40-49, 50-59, 60+ | Bands of `age` |
+| `product_group` | string | - | 1, 2, 3+ | Bands of `products_number` |
+| `has_balance` | int | 0/1 | 0-1 | `balance` > 0 |
+| `balance_to_income` | float | ratio | 0-17.1 | `balance` / `estimated_salary`, with salary raised to at least 12,000 |
+| `inactive_50_plus` | int | 0/1 | 0-1 | Age 50 or more and not an active member |
+| `avg_payment` | float | EUR | >= 0 | `tx_amount_12m` / `successful_tx_12m` |
+| `is_dormant` | int | 0/1 | 0-1 | `recency_days` > 60 |
+| `tx_last3_vs_before`, `login_last3_vs_before` | float | ratio | > 0 | (October-December average + 1) / (average of earlier months + 1); empty if the account opened in the last 3 months |
+| `has_open_complaint` | int | 0/1 | 0-1 | `unresolved_complaints_12m` > 0 |
+| `R_score`, `F_score`, `M_score` | int | points | 1-5 | Quintiles of recency (5 = most recent), transactions per month and spending per month |
+| `rfm_segment` | string | - | 5 names | Champions, High value cooling, Hibernating, Recent low value, Average; from the three scores |
+| `split` | string | - | train, test | 80/20 stratified by churn, seed 42 |
+
+The Kaggle columns are not generated: `credit_score` (350-850), `country`, `gender`, `age` (18-92), `tenure` (0-10 years), `balance` (EUR), `products_number` (1-4), `credit_card` (0/1), `active_member` (0/1), `estimated_salary` (EUR per year), `churn` (0/1).
+
 ## Cleaning
 
 Defects are injected only into synthetic fields, so cleaning never changes Kaggle values.

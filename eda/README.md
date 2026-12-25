@@ -7,4 +7,7 @@
 - Explore transaction patterns, behavioral trends and RFM metrics.
 - Visualize and summarize key business insights.
 
-**Output:** EDA notebooks, visualizations and analytical findings.
+**Output**
+
+- [01_eda_kaggle.ipynb](01_eda_kaggle.ipynb): Kaggle profiles and churn.
+- [02_eda_behavior.ipynb](02_eda_behavior.ipynb): profiles combined with the generated 2025 behavior, RFM groups and complaints.

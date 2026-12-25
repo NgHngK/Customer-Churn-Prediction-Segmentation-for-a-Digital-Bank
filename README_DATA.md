@@ -1,3 +1,5 @@
+> **Bộ dữ liệu chính của dự án** (khách hàng Kaggle và hành vi tự sinh) nằm ở [`docs/kaggle_behavior_data.md`](docs/kaggle_behavior_data.md). File này mô tả bộ dữ liệu tổng hợp độc lập trước đó, hiện chỉ dùng để kiểm tra lại phương pháp Customer Intelligence. Một số đường dẫn bên dưới thuộc cấu trúc cũ.
+
 # Digital Bank — Synthetic Data Overview (`feature/data-engineering`)
 
 Bộ dữ liệu tổng hợp hoàn chỉnh (100% standalone, `SEED = 42`) mô phỏng ngân hàng số châu Âu tại **France, Germany, Spain** trong năm **2025** (Snapshot: `2025-12-31`, mục tiêu dự đoán **Churn quý tới — Q1 2026**).
