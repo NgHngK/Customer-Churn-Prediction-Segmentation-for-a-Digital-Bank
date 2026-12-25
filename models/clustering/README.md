@@ -65,7 +65,7 @@ PCA reduces input dimensions but does not consistently improve the metrics. Orig
 
 ## Selected model and customer profiles
 
-The highest silhouette belongs to K = 2 on the 20 selected features (0.41). We do not use it: it puts 95% of customers in one group, and the rule "no transaction for more than 60 days" gives the same labels for 99.4% of customers.
+The highest silhouette overall is 0.79 (K = 2, 20 selected features, robust scaling), but its smaller group holds only 2.7% of customers, below the 5% minimum. Among solutions that meet the minimum, the highest is K = 2 on the same features with standard scaling (0.41). We do not use it either: it puts 95% of customers in one group, and the rule "no transaction for more than 60 days" gives the same labels for 99.4% of customers.
 
 The final model is K-Means on the compact behavior set. This set removes three features that repeat others (Spearman above 0.85) and adds the Q4 / Q3 transaction ratio, so every input is available in the API. We refit each K on 20 samples of 80% of customers and take the largest K with average stability of at least 0.95 and no group below 5%.
 

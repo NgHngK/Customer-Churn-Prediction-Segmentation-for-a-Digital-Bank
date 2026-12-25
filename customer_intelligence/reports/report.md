@@ -1,6 +1,6 @@
 # Customer Intelligence Report — Final and Synthetic Datasets
 
-One pipeline, run on two datasets of 10,000 customers each. The project report is [final_report.pdf](../../reports/final_report.pdf); this file is the detailed summary for this module.
+One pipeline, run on two datasets of 10,000 customers each. This file is the detailed summary for this module.
 
 | | Final dataset (main) | Synthetic dataset |
 |---|---|---|
