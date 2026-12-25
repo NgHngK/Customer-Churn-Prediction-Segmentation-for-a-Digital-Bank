@@ -1,0 +1,293 @@
+\section{Customer Intelligence}
+\label{sec:customer-intelligence}
+
+\subsection{Objective and Inputs}
+\label{sec:ci-objective}
+
+A churn model states who is likely to leave. It does not state whether a customer is worth keeping, which action is justified, or whether a campaign would pay for itself. This section combines the customer segments and churn probabilities from the modelling stage with an estimate of customer lifetime value (CLV) to answer three questions:
+
+\begin{enumerate}
+    \item How do the segments differ in behaviour, churn risk and value?
+    \item Which customers should be prioritised, and does combining churn risk with CLV select them better than either one alone?
+    \item Does the conclusion hold when the business assumptions change?
+\end{enumerate}
+
+The analysis covers 10,000 customers and uses three inputs, as shown in Figure~\ref{fig:ci-pipeline}:
+
+\begin{itemize}
+    \item \textbf{Customer data:} the final feature table, which combines Kaggle customer profiles with simulated banking behaviour for 2025.
+    \item \textbf{Segments:} the selected clustering configuration, K-Means with 20 features and $k=2$.
+    \item \textbf{Churn probabilities:} the selected classifier, XGBoost with 38 features, which reaches a ROC-AUC of 0.888 on the test set.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    font=\footnotesize,
+    box/.style={draw, rounded corners=2pt, align=center, text width=2.9cm, minimum height=1.05cm},
+    input/.style={box, fill=black!6},
+    arrow/.style={-{Stealth[length=2mm]}},
+    node distance=0.45cm and 0.6cm]
+    \node[input] (seg) {Segments\\(K-Means)};
+    \node[input, below=of seg] (churn) {Churn probability\\(XGBoost)};
+    \node[input, below=of churn] (data) {Customer data\\(balance, usage)};
+    \node[box, right=of seg] (persona) {Persona naming};
+    \node[box, right=of churn] (matrix) {Risk--value matrix\\(P1--P4)};
+    \node[box, right=of data] (clv) {Customer\\lifetime value};
+    \node[box, right=of matrix] (benefit) {Expected net benefit\\and ROI};
+    \node[box, right=of benefit] (list) {High-priority\\customers};
+    \node[box, above=of list] (strat) {Retention\\strategy};
+    \draw[arrow] (seg) -- (persona);
+    \draw[arrow] (churn) -- (matrix);
+    \draw[arrow] (data) -- (clv);
+    \draw[arrow] (clv) -- (matrix);
+    \draw[arrow] (clv) -| (benefit);
+    \draw[arrow] (matrix) -- (benefit);
+    \draw[arrow] (benefit) -- (list);
+    \draw[arrow] (persona) -- (strat);
+    \draw[arrow] (list) -- (strat);
+\end{tikzpicture}
+\caption{Customer Intelligence workflow. Shaded boxes are inputs from earlier stages of the project.}
+\label{fig:ci-pipeline}
+\end{figure}
+
+CLV uses the churn probability directly, so the probabilities must be calibrated and must not be inflated by customers the model has already seen. Two choices address this. First, the selected classifier is re-fitted with five-fold cross-validation, and each customer is scored only by the model that did not include them in training. Second, the class weights used during model selection are removed, because they raise the predicted probabilities above the true churn rate. The resulting scores have a ROC-AUC of 0.891 and a mean of 20.2\%, close to the observed churn rate of 20.4\%. The churn label is not used to build segments, CLV or priorities. It is used again only to evaluate the targeting strategies in Section~\ref{sec:ci-results}.
+
+\subsection{Method}
+\label{sec:ci-method}
+
+\subsubsection{Persona naming}
+
+Each cluster is named from its average behaviour by rules applied in a fixed order. A cluster is \textit{Dormant} if most of its members have made no transaction for more than 60 days. Otherwise, it is \textit{Mainstream Active} if its monthly logins and monthly transactions are both within $\pm 10\%$ of the portfolio average. Any other cluster would be named by whether these two measures are above or below average. The tolerance prevents a cluster that holds most of the portfolio from being called highly engaged because of a small difference.
+
+\subsubsection{Customer lifetime value}
+
+The annual margin of customer $i$ is estimated from the products and services they use:
+\begin{equation}
+    m_i = \max\left(0,\; 0.015\,B_i + 0.0025\,A_i + 40\,(N_i - 1) + 30\,C_i - 25 - 15\,K_i\right),
+    \label{eq:ci-margin}
+\end{equation}
+where $B_i$ is the balance, $A_i$ the transaction value over 12 months, $N_i$ the number of products, $C_i$ equals 1 if the customer holds a credit card, and $K_i$ is the number of complaints. All amounts are in euros. With annual retention $r$, discount rate $d$ and a horizon of $H$ years, the value of the customer is
+\begin{equation}
+    V_i(r) = m_i \sum_{t=1}^{H} \left(\frac{r}{1+d}\right)^{t}.
+    \label{eq:ci-clv}
+\end{equation}
+
+Two versions are used. The \textit{risk-adjusted CLV}, $V_i(1-p_i)$, uses the customer's own churn probability $p_i$ and describes the current value of the portfolio. The \textit{potential CLV}, $V_i(r_0)$, uses the retention rate of a healthy customer, $r_0 = 0.85$, and describes what the bank would keep if the customer stayed. The expected value loss is
+\begin{equation}
+    L_i = p_i \, V_i(r_0).
+    \label{eq:ci-loss}
+\end{equation}
+Potential CLV is used here because the risk-adjusted version already contains $p_i$ and would count churn risk twice. The dataset does not state the period of the churn label, so $p_i$ is interpreted as a one-year probability.
+
+\subsubsection{Prioritisation and campaign economics}
+
+Customers are placed in a risk--value matrix. Risk is high for $p_i \geq 0.35$, medium for $0.15 \leq p_i < 0.35$ and low otherwise. Value is high for the top quarter of potential CLV, low for the bottom quarter and medium otherwise. The nine cells map to four priority levels, each with its own action, cost and assumed save rate (Table~\ref{tab:ci-assumptions}). For save rate $s_i$ and retention cost $c_i$, the expected net benefit is
+\begin{equation}
+    G_i = s_i \, L_i - c_i .
+    \label{eq:ci-benefit}
+\end{equation}
+A customer is \textit{high priority} if they are in P1 or P2 and $G_i > 0$. For a set of contacted customers $S$, the campaign return is $\mathrm{ROI} = \sum_{i \in S} G_i \,/ \sum_{i \in S} c_i$, so an ROI of 1 means one euro of net benefit per euro spent.
+
+\begin{table}[htbp]
+\centering
+\setlength{\belowcaptionskip}{6pt}
+\caption{Business assumptions. They are set by the project team and are not calibrated on real campaign data.}
+\label{tab:ci-assumptions}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llrlr}
+\toprule
+Priority & Action & Contact cost & Incentive & Save rate \\
+\midrule
+P1 -- Save now & Relationship manager call & \texteuro 40 & 10\% of margin, \texteuro 20--200 & 30\% \\
+P2 -- Save efficiently & Targeted digital offer & \texteuro 8 & 5\% of margin, \texteuro 10--60 & 20\% \\
+P3 -- Nurture & Automated loyalty journey & \texteuro 3 & None & 5\% \\
+P4 -- Low touch & Standard communication & \texteuro 0.5 & None & 0\% \\
+\midrule
+\multicolumn{5}{l}{CLV: horizon $H=5$ years, discount rate $d=10\%$, healthy retention $r_0=85\%$} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Evaluation}
+
+Two checks test the approach. The first compares ranking strategies at the same number of contacts. Each strategy is scored by the share of churners' value it captures, meaning the potential CLV of customers who actually churned in the dataset. Confidence intervals come from 1,000 bootstrap samples of customers. The second check changes one business assumption at a time and records the ROI and the share of the original high-priority list that remains.
+
+\subsection{Results}
+\label{sec:ci-results}
+
+\subsubsection{Segment profiles and value at risk}
+
+The two segments differ greatly in size (Table~\ref{tab:ci-segments}). \textit{Dormant Customers} are 5\% of the portfolio and made their last transaction 168 days ago on average. They resemble other customers in age, balance and number of products. The difference is in activity: they have stopped using the account while leaving their money in it. Figure~\ref{fig:ci-segments}a shows that recency, transaction volatility and activity trends separate the segments most.
+
+\begin{table}[htbp]
+\centering
+\setlength{\belowcaptionskip}{6pt}
+\caption{Segment profiles. Values are averages per customer unless stated otherwise.}
+\label{tab:ci-segments}
+\small
+\begin{tabular}{lrr}
+\toprule
+ & Mainstream Active & Dormant \\
+\midrule
+Customers & 9,462 (94.6\%) & 538 (5.4\%) \\
+Days since last transaction & 5.8 & 167.9 \\
+App logins per month & 17.5 & 4.8 \\
+Transactions per month & 13.0 & 4.6 \\
+Age (years) & 38.9 & 39.9 \\
+Number of products & 1.53 & 1.49 \\
+Balance & \texteuro 76,332 & \texteuro 79,191 \\
+\midrule
+Predicted churn rate & 18.9\% & 43.1\% \\
+Annual margin & \texteuro 1,216 & \texteuro 1,220 \\
+Risk-adjusted CLV & \texteuro 2,890 & \texteuro 1,665 \\
+Total expected value loss & \texteuro 6.31M & \texteuro 0.75M \\
+High-priority customers & 1,847 (19.5\%) & 218 (40.5\%) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A dormant customer is 2.3 times as likely to churn as a mainstream customer. The annual margin is almost the same in both segments, so the gap in CLV comes from churn risk. However, the mainstream segment still carries 89\% of the expected value loss because of its size (Figure~\ref{fig:ci-segments}b). The segmentation therefore identifies a small group in clear need of reactivation, but it does not show which of the remaining 95\% of customers are at risk.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{ci_segments.pdf}
+\caption{Segment differences. (a) The eight clustering features that differ most from the portfolio mean, in standard deviations (SD). (b) Share of customers, total risk-adjusted CLV, expected value loss and high-priority customers held by each segment ($n = 10{,}000$).}
+\label{fig:ci-segments}
+\end{figure}
+
+Balance explains where the value is. The 36\% of customers with a zero balance account for less than 1\% of the expected value loss. Dormant customers with a balance are the most concentrated group at risk: there are 355 of them, with a predicted churn rate of 46.8\%.
+
+\subsubsection{Priority customers}
+
+Figure~\ref{fig:ci-matrix} shows the risk--value matrix and Table~\ref{tab:ci-priority} the economics of each priority level. P1 and P2 hold 21\% of customers but 74\% of the expected value loss. After removing one customer whose cost exceeds the benefit, 2,065 customers are classed as high priority. Their average predicted churn probability is 56.4\%. Their observed churn rate is 58.0\%, compared with 10.6\% for all other customers.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\linewidth]{ci_risk_value.pdf}
+\caption{Risk--value matrix with the priority level and number of customers in each cell.}
+\label{fig:ci-matrix}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\setlength{\belowcaptionskip}{6pt}
+\caption{Expected campaign results by priority level. Value loss, cost and value saved are totals in thousand euros. The last row covers P1 and P2 customers with a positive expected net benefit.}
+\label{tab:ci-priority}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrrrr}
+\toprule
+Priority & Customers & Predicted churn & Value loss & Cost & Value saved & ROI \\
+\midrule
+P1 -- Save now & 555 & 67.1\% & 2,111 & 133.2 & 633.3 & 3.76 \\
+P2 -- Save efficiently & 1,511 & 52.5\% & 3,093 & 96.7 & 618.5 & 5.39 \\
+P3 -- Nurture & 2,650 & 20.0\% & 1,266 & 8.0 & 63.3 & 6.96 \\
+P4 -- Low touch & 5,284 & 6.1\% & 594 & 2.6 & 0.0 & -- \\
+\midrule
+High priority & 2,065 & 56.4\% & 5,204 & 229.9 & 1,251.8 & 4.45 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Under the stated assumptions, a campaign for the high-priority group costs \texteuro 230k, retains about 270 customers and saves \texteuro 1.25M of CLV. This is 95\% of the value saved by contacting all 10,000 customers. P3 has the highest ROI because an automated journey costs little, but its total contribution is small.
+
+\subsubsection{Comparison of targeting strategies}
+
+Figure~\ref{fig:ci-targeting} compares four ways of ranking customers. When 20\% of customers are contacted, ranking by churn probability multiplied by potential CLV captures 76.1\% of churners' value (95\% CI 74.1--78.1\%). Ranking by churn probability alone captures 67.7\%, by CLV alone 37.8\%, and by segment 25.2\%, which is close to the 20\% expected from random selection. The gain over churn probability alone is 8.4 percentage points (95\% CI 7.0--10.2). It is positive at every contact level tested, from 5\% to 30\%.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.82\linewidth]{ci_targeting.pdf}
+\caption{Share of churners' value captured by each ranking strategy. Value is the potential CLV of customers who churned in the dataset. Points show 95\% bootstrap confidence intervals. \textit{Segment only} contacts dormant customers first and then the remaining customers in random order.}
+\label{fig:ci-targeting}
+\end{figure}
+
+Churn risk contributes most of the targeting power, and CLV adds a smaller but consistent improvement by moving high-value customers up the list. Segment membership alone is a weak basis for choosing whom to contact.
+
+\subsubsection{Sensitivity to business assumptions}
+
+Figure~\ref{fig:ci-sensitivity} shows how the ROI responds to each assumption. It is most sensitive to the cost and save-rate assumptions, ranging from 1.73 when save rates are halved to 9.89 when costs are halved. The campaign remains profitable in every scenario. With the contacted group fixed, it breaks even when actual save rates are about 18\% of the assumed values, or roughly 5.5\% for P1 and 3.7\% for P2.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\linewidth]{ci_sensitivity.pdf}
+\caption{Campaign ROI when one assumption changes at a time. Labels give the value tested. The baseline values are listed in Table~\ref{tab:ci-assumptions} and Equation~\eqref{eq:ci-margin}.}
+\label{fig:ci-sensitivity}
+\end{figure}
+
+The customer list is much more stable than the ROI. At least 94\% of the original high-priority customers remain in every scenario, as do at least 89\% of the 500 highest-ranked customers. The assumptions therefore affect how much the campaign is expected to return far more than they affect whom it should contact.
+
+\subsection{Retention Recommendation}
+\label{sec:ci-recommendation}
+
+\subsubsection{Risk factors that guide the actions}
+
+Because the mainstream segment is broad, the actions also need to consider the factors in Table~\ref{tab:ci-factors}. Predicted churn is highest among customers in Germany, customers aged 41--60, holders of a single product or of three or more products, and customers with repeated or poorly resolved complaints. It is also higher when transactions are declining. These are associations in the model's predictions and do not show that a factor causes churn.
+
+\begin{table}[htbp]
+\centering
+\setlength{\belowcaptionskip}{6pt}
+\caption{Average predicted churn by risk factor. The portfolio average is 20.2\%.}
+\label{tab:ci-factors}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llrlr}
+\toprule
+Factor & Higher-risk group & Churn & Comparison group & Churn \\
+\midrule
+Country & Germany & 31.4\% & France / Spain & 16.3\% / 16.8\% \\
+Age & 41--50 / 51--60 & 33.4\% / 53.5\% & 31--40 & 12.0\% \\
+Products & 1 product & 27.3\% & 2 products & 8.0\% \\
+Products & 3 / 4 products & 80.3\% / 91.9\% & 2 products & 8.0\% \\
+Complaints in 12 months & 3 or more & 40.1\% & None & 15.0\% \\
+Complaint satisfaction (1--5) & 2 or lower & 40.9\% & Above 4 & 12.9\% \\
+Transaction trend & Declining & 24.3\% & Stable or rising & 14.9\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Recommended strategy}
+
+Table~\ref{tab:ci-strategy} links each action to a target group and a measure of success. The main campaign should select customers by individual priority, since segment membership alone performs poorly as a targeting rule. The segment then determines the message and the channel.
+
+\begin{table}[htbp]
+\centering
+\setlength{\belowcaptionskip}{6pt}
+\caption{Recommended retention actions. Groups overlap: a customer may match more than one row.}
+\label{tab:ci-strategy}
+\small
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{3.5cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.6cm}}
+\toprule
+Target group & Action and channel & Measure of success \\
+\midrule
+Mainstream, high priority (1,847 customers) & Relationship manager call for P1; personalised in-app offer for P2, such as a savings rate or salary-transfer bonus & Churn rate against a control group; balance retained \\
+\addlinespace
+Dormant with a balance (355 customers) & Win-back contact by phone for P1 and by email or SMS for others, since app use is low: ask why they stopped, resolve past complaints, then offer a reactivation bonus & Transaction within 60 days; balance retained \\
+\addlinespace
+Early decline (1,240 mainstream customers) & Automatic alert when monthly transactions in the last three months fall to 60\% of the earlier level or less & Transactions compared with the previous quarter \\
+\addlinespace
+Poorly resolved complaints (709 customers with satisfaction of 2 or lower) & Follow-up call and service recovery, starting with customers who hold a balance & Satisfaction score; repeat complaints \\
+\addlinespace
+Single-product customers (5,084) & Test the offer of a suitable second product & Share with two products; churn rate \\
+\addlinespace
+Zero-balance customers (3,617) & Low-cost automated communication only & Share opening a deposit \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Customers with three or four products should not receive further cross-selling. Their very high churn rate is a feature of the original Kaggle data and should be investigated before any action. Germany accounts for 51\% of high-priority customers, so the reasons for churn in that market should also be reviewed.
+
+The rollout should begin with the 555 P1 customers, at a cost of about \texteuro 133k, and continue with the 1,510 high-priority P2 customers, at about \texteuro 97k. Each stage should include a randomly selected control group that receives no offer. This is the only way to measure the real save rates, on which the ROI depends strongly. Dormant customers should be measured separately: the analysis gives them the same save rates as active customers, although they may be harder to win back.
+
+\subsubsection{Limitations}
+
+Four limitations affect how these results should be used.
+
+\begin{itemize}
+    \item \textbf{Simulated behaviour.} The behavioural data is generated and partly conditioned on the churn label. The links between churn and dormancy, complaints or transaction trends are therefore partly built into the data, and targeting performance may be lower for real customers.
+    \item \textbf{Modelled value.} CLV, costs and save rates are assumptions. The comparison of strategies uses observed churn labels, but the value of each churner still comes from Equation~\eqref{eq:ci-clv}.
+    \item \textbf{Risk is not responsiveness.} The method selects customers who are likely to leave, not those most likely to change their decision because of an offer. A controlled campaign would provide the data needed to model this effect.
+    \item \textbf{Coarse segmentation.} One segment contains 95\% of customers. Finer clusters may support more specific messages.
+\end{itemize}

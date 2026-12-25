@@ -1,0 +1,19 @@
+{
+  "drift_method": "psi",
+  "feature_psi_threshold": 0.2,
+  "min_filled_share_for_psi": 0.2,
+  "psi_min_rows": 500,
+  "small_sample_p_value": 0.05,
+  "drift_share_warning": 0.10,
+  "drift_share_retrain": 0.30,
+  "key_features_count": 10,
+  "score_psi_warning": 0.10,
+  "score_psi_retrain": 0.25,
+  "roc_auc_drop_warning": 0.03,
+  "roc_auc_drop_retrain": 0.05,
+  "pr_auc_drop_retrain": 0.08,
+  "recall_min": 0.70,
+  "missing_rate_increase_warning": 0.10,
+  "live_min_requests": 30,
+  "live_window": 500
+}

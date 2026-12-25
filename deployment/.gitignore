@@ -1,0 +1,7 @@
+# Files created while the service runs
+runtime/
+*.db
+
+# Evidently HTML reports are about 6 MB each and are rebuilt by
+# python -m monitoring.run_monitoring; summary.json is kept
+monitoring/reports/*.html

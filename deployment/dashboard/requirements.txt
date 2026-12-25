@@ -1,0 +1,6 @@
+# Streamlit front end. It only talks to the API, so no model libraries are needed.
+streamlit==1.65.0
+plotly==5.24.1
+pandas==2.3.3
+numpy==2.2.6
+requests==2.34.2
