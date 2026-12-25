@@ -25,6 +25,8 @@ Install the dependencies from the project root.
 python -m pip install -r deployment/requirements.txt -r deployment/dashboard/requirements.txt
 ```
 
+On Windows, with the packages installed in `.venv`, `.\run` in the project root starts the API and the dashboard together and opens the browser. The steps below start them one by one.
+
 Build the monitoring reports and start the API from the `deployment` folder.
 
 ```bash
@@ -39,6 +41,20 @@ Start the dashboard in another terminal. It connects to `http://localhost:8000` 
 cd deployment/dashboard
 streamlit run app.py
 ```
+
+The dashboard has seven pages. Each filter and customer has its own link, so a page can be shared or bookmarked.
+
+| Page | Use |
+| --- | --- |
+| Overview | Recommended campaign, value at risk, the four retention priorities and the strategy for each segment |
+| Campaign & strategy | Campaign cost and return, who to contact first, full strategy for each segment |
+| Worklist | Filtered list of customers to contact. A click on a row opens the customer |
+| Customer profile | Recommended action, reasons for the score, customer details and a what-if test |
+| Score a file | Upload a CSV and download the scored customers |
+| Monitoring | Model status, drift and performance by month, live drift check |
+| About the model | Test metrics, rules and data notes |
+
+The page files are in `views/`. Shared colors, labels, components and charts are in `ui/`, and `api_client.py` makes all calls to the API. If the API is asleep, the dashboard shows a progress bar and continues when the API is ready.
 
 The tests run from the `deployment` folder with `python -m pytest tests -q`. The API can also run in Docker. The image is built from the project root.
 

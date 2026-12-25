@@ -113,6 +113,13 @@ def test_batch_and_live_monitoring(client, customers):
     assert live['requests'] >= 40
 
 
+def test_what_if_does_not_count_as_live_traffic(client, customers):
+    before = client.get('/monitoring/live').json()['requests']
+    response = client.post('/predict', json=record(customers.iloc[0]), params={'explain': False, 'source': 'what-if'})
+    assert response.status_code == 200
+    assert client.get('/monitoring/live').json()['requests'] == before
+
+
 def test_customers_and_portfolio(client):
     body = client.get('/customers', params={'risk_tier': 'High', 'limit': 5}).json()
     scores = [c['churn_score'] for c in body['customers']]

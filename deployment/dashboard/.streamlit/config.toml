@@ -2,19 +2,25 @@
 base = "light"
 primaryColor = "#1757ac"
 backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f5f6f8"
-textColor = "#191919"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#1a2433"
 linkColor = "#1757ac"
-font = "system-ui, -apple-system, 'Segoe UI', sans-serif"
+font = "'Segoe UI', system-ui, -apple-system, sans-serif"
 headingFontWeights = 600
-baseRadius = "small"
-borderColor = "#e3e5e8"
+baseRadius = "8px"
+borderColor = "#dfe4ea"
 showWidgetBorder = true
-showSidebarBorder = true
-dataframeHeaderBackgroundColor = "#f5f6f8"
-codeTextColor = "#191919"
-codeBackgroundColor = "#f0f1f3"
+dataframeHeaderBackgroundColor = "#f5f7fa"
+codeTextColor = "#1a2433"
+codeBackgroundColor = "#eceff3"
 chartCategoricalColors = ["#257de0", "#f47230", "#00b894"]
+
+[theme.sidebar]
+backgroundColor = "#10294b"
+secondaryBackgroundColor = "#1c3a63"
+textColor = "#eef3f9"
+primaryColor = "#7fb2f0"
+borderColor = "#35547f"
 
 [client]
 toolbarMode = "minimal"

@@ -1,36 +1,49 @@
-"""Customer Retention Desk: Streamlit front end for bank staff.
-
-Run from the deployment/dashboard folder:
-    streamlit run app.py
-Set API_URL to the FastAPI service (default http://localhost:8000).
-"""
 import streamlit as st
 
-from api_client import ApiError, cached_get
+import ui
+from api_client import ApiError, connect, health
 
-st.set_page_config(page_title='Customer Retention Desk', layout='wide', initial_sidebar_state='expanded')
+st.set_page_config(page_title='Customer Retention Desk', page_icon='assets/icon.svg', layout='wide', initial_sidebar_state=270)
+ui.apply_theme()
+st.logo('assets/logo.svg', icon_image='assets/icon.svg', size='large')
 
-pages = [
-    st.Page('views/lookup.py', title='Customer lookup', url_path='lookup', default=True),
-    st.Page('views/portfolio.py', title='Risk portfolio', url_path='portfolio'),
-    st.Page('views/batch.py', title='Batch scoring', url_path='batch'),
-    st.Page('views/monitoring.py', title='Model monitoring', url_path='monitoring'),
-    st.Page('views/model_info.py', title='Model information', url_path='model'),
-]
+customer_page = st.Page('views/customer.py', title='Customer profile', url_path='customer', icon=':material/person:')
+navigation = st.navigation({
+    'Retention': [
+        st.Page('views/overview.py', title='Overview', icon=':material/dashboard:', default=True),
+        st.Page('views/campaign.py', title='Campaign & strategy', url_path='campaign', icon=':material/campaign:'),
+        st.Page('views/worklist.py', title='Worklist', url_path='worklist', icon=':material/checklist:'),
+        customer_page,
+        st.Page('views/batch.py', title='Score a file', url_path='batch', icon=':material/upload_file:'),
+    ],
+    'Model': [
+        st.Page('views/monitoring.py', title='Monitoring', url_path='monitoring', icon=':material/monitoring:'),
+        st.Page('views/model_info.py', title='About the model', url_path='model', icon=':material/info:'),
+    ],
+})
 
 with st.sidebar:
-    st.markdown('**Customer Retention Desk**')
-    st.caption('Churn risk and customer segments for retention teams')
+    with st.form('find_customer', border=False, clear_on_submit=True):
+        wanted = st.text_input('Find a customer', placeholder='Customer ID', max_chars=10)
+        if st.form_submit_button('Open profile', width='stretch') and wanted.strip():
+            st.switch_page(customer_page, query_params={'id': wanted.strip()})
+    service = st.empty()
 
-navigation = st.navigation(pages)
-
-with st.sidebar:
-    st.divider()
+try:
+    waiting = st.empty()
     try:
-        health = cached_get('/health')
-        st.caption('● Scoring service online')
-        st.caption(f"Model {health['model_version']}")
+        status = health()
     except ApiError:
-        st.caption('○ Scoring service offline')
-
-navigation.run()
+        with waiting.container():
+            message = st.container()
+            ui.skeleton()
+        try:
+            with message:
+                status = connect()
+        finally:
+            waiting.empty()
+    service.caption(f":material/check_circle: Scoring service online  \n{status['customers_loaded']:,} customers loaded")
+    navigation.run()
+except ApiError as error:
+    service.caption(':material/error: Scoring service problem')
+    ui.api_failed(error)

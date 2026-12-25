@@ -6,6 +6,7 @@ Run from the deployment folder:
 import json
 import threading
 from contextlib import asynccontextmanager
+from functools import lru_cache
 from typing import Literal, Optional
 
 import numpy as np
@@ -22,10 +23,18 @@ from core.scoring import get_scorer
 _monitoring_lock = threading.Lock()
 
 
+def _reports_complete():
+    path = config.REPORTS_DIR / 'summary.json'
+    if not path.is_file():
+        return False
+    batches = json.loads(path.read_text(encoding='utf-8'))['batches']
+    return all((config.REPORTS_DIR / b['report']).is_file() for b in batches)
+
+
 def _ensure_monitoring_reports():
     """Build the simulated monitoring reports once if they are missing."""
     with _monitoring_lock:
-        if (config.REPORTS_DIR / 'summary.json').is_file():
+        if _reports_complete():
             return
         from monitoring.run_monitoring import run
         run(verbose=False)
@@ -130,11 +139,11 @@ def model_info():
 
 # ------------------------------------------------------------------ predictions
 @app.post('/predict', response_model=Prediction, tags=['prediction'])
-def predict(customer: CustomerInput, explain: bool = True):
+def predict(customer: CustomerInput, explain: bool = True, source: Literal['api', 'what-if'] = 'api'):
     record = customer.model_dump()
     frame = pd.DataFrame([record])
     results, out = _predictions(frame, [record], explain)
-    store.log_predictions([record], results, 'api')
+    store.log_predictions([record], results, source)
     return out[0]
 
 
@@ -155,6 +164,7 @@ def predict_batch(batch: BatchInput, explain: bool = False):
 
 
 # -------------------------------------------------------------------- customers
+@lru_cache(maxsize=1)
 def _portfolio():
     scorer = get_scorer()
     table = scorer.customers[['customer_id', 'country', 'gender', 'age', 'tenure', 'balance',
@@ -224,6 +234,7 @@ def sample_input(n: int = Query(20, ge=1, le=1000), seed: int = 0):
 
 
 @app.get('/portfolio/summary', tags=['customers'])
+@lru_cache(maxsize=1)
 def portfolio_summary():
     scorer = get_scorer()
     table = _portfolio()
