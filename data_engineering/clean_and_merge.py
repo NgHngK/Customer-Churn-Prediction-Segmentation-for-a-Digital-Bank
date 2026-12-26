@@ -1,12 +1,3 @@
-"""
-Clean synthetic customer data and merge it with the Kaggle dataset.
-
-Uses Son's cleaning functions from cleaning_utils.py.
-Reads data from data/kaggle/ and data/synthetic_raw/.
-Saves cleaned tables in data/cleaned/ and the merged dataset
-in data/final/final_merged.csv.
-"""
-
 import json
 
 import pandas as pd
@@ -18,7 +9,7 @@ KAGGLE_PATH = PROJECT_ROOT / "data/kaggle/bank_customer_churn.csv"
 SYNTHETIC_DIR = PROJECT_ROOT / "data/synthetic_raw"
 OUTPUT_DIR = PROJECT_ROOT / "data/cleaned"
 FINAL_DIR = PROJECT_ROOT / "data/final"
-MAX_RESOLUTION_DAYS = 120  # same limit as in the generator
+MAX_RESOLUTION_DAYS = 120
 
 
 def main():
@@ -33,9 +24,6 @@ def main():
     extension["preferred_channel"] = extension["preferred_channel"].str.strip().str.lower().map(CHANNEL_MAP)
     stats["extension"]["rows_after"] = len(extension)
 
-    # Impossible login counts become missing, then get the customer's own median
-    # (cleaning_utils.py alone would give every customer the global 99th percentile)
-    # Months without transactions get 0, so dormant customers do not receive their earlier activity
     impossible = monthly["app_login_count"] > 150
     missing_login = monthly["app_login_count"].isna()
     monthly["app_login_count"] = monthly["app_login_count"].mask(impossible)

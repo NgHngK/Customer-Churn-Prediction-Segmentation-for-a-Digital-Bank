@@ -77,4 +77,3 @@ with ui.card('comparison'):
     ui.table(['', 'High-priority list', 'Every customer'],
              [(name, ui.Markup(f'<b>{show(campaign[key])}</b>'), show(everyone[key])) for name, key, show in rows],
              numeric=(1, 2))
-st.caption('Costs and save rates are planning assumptions from the Customer Intelligence module.')

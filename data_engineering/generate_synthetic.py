@@ -1,20 +1,3 @@
-"""
-Generate 2025 behavior for the 10,000 customers of the Kaggle churn dataset.
-
-Adapted from Son's standalone generator (generate_synthetic_data.py, branch
-feature/data-engineering). Differences:
-  1. Customer profiles and churn labels come from Kaggle and are never modified.
-  2. Balances are computed backwards from December 2025, so the December
-     ending balance equals the Kaggle balance.
-  3. Churn is an input. It shifts a hidden dissatisfaction score, and only that
-     score influences behavior, so no field copies the label directly.
-  4. Some inactive members become dormant (no transactions until the snapshot).
-  5. Tickets that are not solved quickly usually take 36-120 days; few stay open.
-
-Output (raw, with injected defects for the cleaning module), in data/synthetic_raw/:
-  customer_profile_raw.csv, monthly_behavior_raw.csv, customer_complaints_raw.csv
-"""
-
 from pathlib import Path
 
 import numpy as np
@@ -30,14 +13,13 @@ MONTHS = np.array([f"2025-{m:02d}" for m in range(1, 13)])
 MONTH_DAYS = np.array([31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31])
 CHANNELS = np.array(["Mobile App", "ATM", "Branch"])
 
-# Team assumptions
-CHURN_SHIFT = 1.3          # dissatisfaction added for customers who churn in Q1 2026
-INCOME_FLOOR = 12_000.0    # some Kaggle salaries are near 0; other income is assumed
-NET_INCOME_SHARE = 0.72    # net share of gross salary
-DORMANT_BASE, DORMANT_SLOPE = -2.35, 0.55  # log-odds that an inactive member becomes dormant, by dissatisfaction
-NEVER_RESOLVED_SHARE = 0.15                # share of the slow tickets that are never resolved
+CHURN_SHIFT = 1.3
+INCOME_FLOOR = 12_000.0
+NET_INCOME_SHARE = 0.72
+DORMANT_BASE, DORMANT_SLOPE = -2.35, 0.55
+NEVER_RESOLVED_SHARE = 0.15
 MAX_RESOLUTION_DAYS = 120
-MAX_SPEND_SHARE = 0.70     # average card and transfer spending cannot exceed this share of net income
+MAX_SPEND_SHARE = 0.70
 
 SEASONALITY = {
     "France": [1.06, 0.91, 0.98, 0.99, 1.00, 1.00, 1.03, 1.06, 1.00, 0.91, 0.95, 1.09],
@@ -57,14 +39,12 @@ def sigmoid(x):
 
 
 def make_open_dates(tenure, rng):
-    """Opening date consistent with Kaggle tenure (completed years)."""
     n = len(tenure)
     days_ago = np.where(tenure == 0, rng.integers(15, 360, n), tenure * 365 + rng.integers(0, 365, n))
     return SNAPSHOT - pd.to_timedelta(days_ago, unit="D")
 
 
 def make_channels(age, active, rng):
-    """Channel probabilities by age and activity, tilted towards a preferred channel."""
     probs = np.select(
         [(age < 35)[:, None], (age <= 55)[:, None]],
         [np.array([[0.76, 0.17, 0.07]]), np.array([[0.56, 0.28, 0.16]])],
@@ -78,7 +58,6 @@ def make_channels(age, active, rng):
 
 
 def make_trajectories(dissatisfaction, rng):
-    """Yearly activity pattern: gradual decline, sharp H2 decline, mid-year dip, growth or stable."""
     n = len(dissatisfaction)
     t = np.linspace(0, 1, 12)
     h2_ramp = np.clip((t - 0.35) / 0.65, 0, 1)
@@ -101,11 +80,6 @@ def make_trajectories(dissatisfaction, rng):
 
 
 def make_dormancy(kaggle, dissatisfaction, rng):
-    """Months without any use. Only inactive members with at least one year of tenure can become dormant.
-
-    Dormancy starts between May and November and lasts until the snapshot. It depends on
-    dissatisfaction, not on the label, so many dormant customers do not churn.
-    """
     n = len(kaggle)
     eligible = ((kaggle["active_member"] == 0) & (kaggle["tenure"] >= 1)).to_numpy()
     becomes_dormant = eligible & (rng.random(n) < sigmoid(DORMANT_BASE + DORMANT_SLOPE * dissatisfaction))
@@ -122,7 +96,6 @@ def make_monthly(kaggle, open_dates, channel_probs, dissatisfaction, rng):
     income = np.maximum(kaggle["estimated_salary"].to_numpy(), INCOME_FLOOR * rng.uniform(1.0, 1.5, n))
     zero_balance = final_balance == 0
 
-    # Months before the account was opened do not exist; the opening month is prorated
     opened_2025 = open_dates.year == 2025
     start = np.where(opened_2025, open_dates.month - 1, 0)
     open_day = np.where(opened_2025, open_dates.day, 1)
@@ -136,9 +109,8 @@ def make_monthly(kaggle, open_dates, channel_probs, dissatisfaction, rng):
     dormant, winding_down = make_dormancy(kaggle, dissatisfaction, rng)
     trend = np.where(winding_down, 0.5 * trend, trend)
     tx_use = np.where(dormant, 0.0, 1.0)
-    login_use = np.where(dormant, 0.08, 1.0)  # an occasional balance check
+    login_use = np.where(dormant, 0.08, 1.0)
 
-    # Transactions and logins
     tx_rate = (np.where(active == 1, 13.5, 5.5) + 2.0 * ~zero_balance + 1.5 * (products - 1)
                + 1.5 * kaggle["credit_card"].to_numpy()) * rng.lognormal(0, 0.36, n)
     tx = rng.poisson(np.clip(tx_rate[:, None] * season * trend * proration * tx_use, 0, 120))
@@ -148,8 +120,6 @@ def make_monthly(kaggle, open_dates, channel_probs, dissatisfaction, rng):
     mobile = rng.binomial(tx, channel_probs[:, [0]])
     atm = rng.binomial(tx - mobile, channel_probs[:, [1]] / channel_probs[:, 1:].sum(axis=1, keepdims=True))
 
-    # Money: spending and income
-    # Average spending is capped at a share of net income, so frequent low-income users make smaller payments
     net_income = income / 12 * NET_INCOME_SHARE
     ticket = np.minimum(28 + 0.0014 * income, MAX_SPEND_SHARE * net_income / tx_rate)[:, None]
     ticket = ticket * rng.lognormal(0, 0.28, (n, 12))
@@ -161,11 +131,9 @@ def make_monthly(kaggle, open_dates, channel_probs, dissatisfaction, rng):
             bonus[country == name, index] = factor
     inflow = (net_income[:, None] * bonus * np.clip(trend, 0.25, 1.35)
               * proration * rng.lognormal(0, 0.12, (n, 12)))
-    # Zero-balance customers use a pass-through account: what comes in leaves the same month
     inflow[zero_balance] = (spend * rng.uniform(1.0, 1.08, (n, 12)))[zero_balance]
-    inflow = np.round(np.where(dormant, 0.0, inflow), 2)  # income goes to another bank; the balance stays flat
+    inflow = np.round(np.where(dormant, 0.0, inflow), 2)
 
-    # Balance, computed backwards from the Kaggle balance
     saving_rate = np.clip(rng.normal(0.04, 0.10, n), -0.15, 0.30)[:, None] + rng.normal(0, 0.05, (n, 12))
     drawdown = np.where(declining, rng.uniform(0.02, 0.08, n), 0.0)[:, None] * h2_ramp * ~dormant
     ending, outflow = np.zeros((n, 12)), np.zeros((n, 12))
@@ -177,13 +145,11 @@ def make_monthly(kaggle, open_dates, channel_probs, dissatisfaction, rng):
         previous = np.maximum((end - inflow[:, m] + planned_out) / (1 - drawdown[:, m]), 0)
         opening = opened_2025 & (start == m)
         previous = np.round(np.where(zero_balance | opening, 0, previous), 2)
-        # The first month of a new account includes the opening deposit
         inflow[:, m] = np.where(opening & ~zero_balance, np.round(end + planned_out, 2), inflow[:, m])
         outflow[:, m] = np.round(previous + inflow[:, m] - end, 2)
         end = np.where(exists[:, m], previous, end)
     spend = np.minimum(spend, outflow)
 
-    # Last successful transaction
     ok = (tx - failed) > 0
     last_month = np.where(ok.any(axis=1), 11 - ok[:, ::-1].argmax(axis=1), -1)
     first_day = np.where(last_month == start, open_day, 1)
@@ -208,7 +174,6 @@ def make_monthly(kaggle, open_dates, channel_probs, dissatisfaction, rng):
 
 
 def make_complaints(customer_ids, failed, dormant, exists, proration, start, open_day, dissatisfaction, rng):
-    """Tickets caused by dissatisfaction and by failed transactions this month or last month."""
     previous_failed = np.hstack([np.zeros((len(failed), 1)), failed[:, :-1]])
     unhappy = np.maximum(dissatisfaction, 0)
     rate = np.where(exists, (0.020 + 0.036 * unhappy)[:, None] * proration * np.where(dormant, 0.25, 1.0)
@@ -222,7 +187,6 @@ def make_complaints(customer_ids, failed, dormant, exists, proration, start, ope
     dates = pd.to_datetime({"year": 2025, "month": month + 1, "day": day})
     days_left = (SNAPSHOT - dates).dt.days.to_numpy()
 
-    # Most tickets are solved within days. The others are slow (36-120 days), and a few are never solved
     quick = rng.random(total) < sigmoid(1.9 - 0.55 * unhappy)
     would_resolve = quick | (rng.random(total) >= NEVER_RESOLVED_SHARE)
     quick_days = np.clip(np.round(rng.gamma(1.6, 2.3 + 1.5 * unhappy)), 1, 35)
@@ -244,7 +208,6 @@ def make_complaints(customer_ids, failed, dormant, exists, proration, start, ope
 
 
 def inject_defects(extension, monthly, complaints, rng):
-    """Add 0.2-2% raw defects to synthetic fields only; Kaggle columns stay untouched."""
     def pick(index, share):
         return rng.choice(index, max(1, int(share * len(index))), replace=False)
 

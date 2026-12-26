@@ -1,8 +1,3 @@
-"""Load the saved models and score customers.
-
-Preprocessing is done by models/inference.py, the code the model team used to
-evaluate the checkpoints, so the deployed scores match the reported results.
-"""
 import importlib.util
 from functools import lru_cache
 
@@ -25,7 +20,6 @@ def _load_inference():
 
 
 def _source_feature(encoded_name, features):
-    """Map an encoded column (one-hot, missing indicator) back to its input feature."""
     if encoded_name in features:
         return encoded_name
     if encoded_name.startswith('missingindicator_'):
@@ -57,7 +51,6 @@ class Scorer:
         self.customers = self.customers.join(portfolio[[c for c in portfolio if c not in self.customers]])
         self.segments = self._segment_profiles()
 
-    # ------------------------------------------------------------- scoring
     def churn_scores(self, features):
         values = self.inference.transform(features, self.classifier)
         return self.classifier['model'].predict_proba(values)[:, 1].astype(np.float64)
@@ -67,13 +60,10 @@ class Scorer:
         return pairwise_distances_argmin(values, self.clustering['centroids'])
 
     def percentile(self, scores):
-        """Share of the customer base with a lower or equal score."""
         ranks = np.searchsorted(self.reference_scores, scores, side='right')
         return ranks / len(self.reference_scores)
 
     def score(self, raw):
-        """Score a table of raw customer fields. Returns one row per customer with the
-        churn score, segment and the Customer Intelligence fields (CLV, priority, action)."""
         features = derive_features(raw[INPUT_FIELDS])
         scores = self.churn_scores(features)
         segment_ids = self.segment_ids(features)
@@ -89,7 +79,6 @@ class Scorer:
         return result
 
     def explain(self, raw, top=5):
-        """Largest contributions to the churn score (SHAP values in log-odds)."""
         features = derive_features(raw[INPUT_FIELDS])
         values = self.inference.transform(features, self.classifier)
         booster = self.classifier['model'].get_booster()
@@ -107,7 +96,6 @@ class Scorer:
             } for name, impact in totals.items()])
         return out
 
-    # ------------------------------------------------------------ segments
     def _segment_profiles(self):
         data = derive_features(self.customers[INPUT_FIELDS]).assign(
             segment_id=self.customers['segment_id'].to_numpy(),
@@ -126,7 +114,6 @@ class Scorer:
         profiles['expected_value_loss'] = portfolio['expected_value_loss'].sum()
         profiles['share_of_value_loss'] = profiles['expected_value_loss'] / self.customers['expected_value_loss'].sum()
         profiles['high_priority_customers'] = portfolio['is_high_priority'].sum()
-        # Persona names from the Customer Intelligence module
         profiles['segment_name'] = profiles.index.map(self.intel.personas)
         return profiles
 

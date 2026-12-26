@@ -40,7 +40,6 @@ ui.kpis([
 act_now = [priorities[p] for p in ui.PRIORITY_ORDER[:2] if p in priorities]
 people = sum(row['customers'] for row in act_now)
 value = sum(row['expected_value_loss'] for row in act_now)
-ui.section('Where to act', f'P1 and P2 are {people / total:.0%} of customers and {value / at_risk:.0%} of the value at risk.')
 with ui.grid('priorities'):
     columns = st.columns(4)
 for column, name in zip(columns, ui.PRIORITY_ORDER):

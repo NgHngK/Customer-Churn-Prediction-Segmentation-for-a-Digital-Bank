@@ -1,4 +1,3 @@
-"""Request and response models. Ranges follow the data dictionary with some headroom."""
 from typing import Any, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -17,7 +16,6 @@ class CustomerInput(BaseModel):
         'avg_resolution_days': 52.0, 'avg_pending_days': None, 'avg_csat_score': 2.0}})
 
     customer_id: Optional[int] = Field(None, description='Optional, stored in the prediction log')
-    # Kaggle profile
     credit_score: int = Field(..., ge=300, le=900)
     country: Literal['France', 'Germany', 'Spain']
     gender: Literal['Female', 'Male']
@@ -28,7 +26,6 @@ class CustomerInput(BaseModel):
     credit_card: Literal[0, 1]
     active_member: Literal[0, 1]
     estimated_salary: float = Field(..., ge=0, description='EUR per year')
-    # 2025 behavior
     preferred_channel: Literal['Mobile App', 'ATM', 'Branch']
     recency_days: int = Field(..., ge=0, le=366, description='Days since the last successful transaction')
     active_months_2025: int = Field(..., ge=1, le=12)
@@ -78,7 +75,6 @@ class Factor(BaseModel):
 
 
 class Intelligence(BaseModel):
-    """Customer Intelligence fields, computed with the rules of customer_intelligence."""
     annual_margin: float = Field(..., description='Estimated yearly margin for the bank, EUR')
     clv: float = Field(..., description='Customer lifetime value at the predicted churn risk, EUR (5 years)')
     clv_potential: float = Field(..., description='CLV if the customer stays like a healthy customer, EUR')

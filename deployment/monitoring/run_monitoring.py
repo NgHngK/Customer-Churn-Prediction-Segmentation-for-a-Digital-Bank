@@ -1,10 +1,3 @@
-"""Run the monitoring checks on the simulated 2026 batches.
-
-Run from the deployment folder:
-    python -m monitoring.run_monitoring
-
-Writes one Evidently HTML report per month and summary.json to monitoring/reports/.
-"""
 import json
 import time
 from datetime import datetime, timezone

@@ -1,8 +1,3 @@
-# API image. Build from the project root:
-#   docker build -f deployment/docker/api.Dockerfile -t churn-api .
-# Only the files the API needs are copied: deployment code, models/inference.py,
-# the two selected checkpoints, the final feature table and the Customer
-# Intelligence rules (customer_intelligence).
 FROM python:3.10-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
@@ -30,9 +25,7 @@ ENV PROJECT_ROOT=/app \
     PYTHONUNBUFFERED=1 \
     PORT=8000
 
-# Build the monitoring reports once, so the service starts with them ready
 RUN python -m monitoring.run_monitoring
 
 EXPOSE 8000
-# Hosting platforms such as Render pass the port in $PORT
 CMD uvicorn api.main:app --host 0.0.0.0 --port ${PORT}

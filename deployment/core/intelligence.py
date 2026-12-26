@@ -1,11 +1,3 @@
-"""Customer Intelligence (CLV, priority, retention actions) for any scored customer.
-
-The formulas and settings come from the Customer Intelligence module in
-customer_intelligence. They are imported, not copied, so the API gives the same
-numbers as that module's output and follows any change made there. The module itself
-writes results for the 10,000 known customers only. This file applies the same rules
-to new customers and what-if scenarios.
-"""
 import sys
 
 import numpy as np
@@ -16,15 +8,14 @@ from . import config
 if str(config.PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(config.PROJECT_ROOT))
 
-from customer_intelligence import config as ci_config  # noqa: E402
-from customer_intelligence.rules.clv import add_clv  # noqa: E402
-from customer_intelligence.rules.economics import add_retention_economics, portfolio_kpis  # noqa: E402
-from customer_intelligence.rules.priority import PRIORITY_MATRIX, risk_tier  # noqa: E402
-from customer_intelligence.rules.recommendation import (  # noqa: E402
+from customer_intelligence import config as ci_config
+from customer_intelligence.rules.clv import add_clv
+from customer_intelligence.rules.economics import add_retention_economics, portfolio_kpis
+from customer_intelligence.rules.priority import PRIORITY_MATRIX, risk_tier
+from customer_intelligence.rules.recommendation import (
     PERSONA_STRATEGIES, PRIORITY_ACTIONS, add_recommended_action)
-from customer_intelligence.rules.segments import name_personas  # noqa: E402
+from customer_intelligence.rules.segments import name_personas
 
-# Final dataset: one churn label per year
 PERIODS_PER_YEAR = ci_config.SOURCES['merged']['periods_per_year']
 HIGH_RISK = ci_config.HIGH_RISK_THRESHOLD
 MEDIUM_RISK = ci_config.MEDIUM_RISK_THRESHOLD
@@ -38,17 +29,11 @@ COLUMNS = ['churn_probability', 'risk_tier', 'persona', 'annual_margin', 'clv', 
 
 
 def to_probability(scores, train_churn_rate):
-    """Undo the balanced class weights so the score matches the real churn level.
-
-    Same formula as to_probability in customer_intelligence/inputs/models_bridge.py.
-    """
     churn = np.asarray(scores, dtype=float) * train_churn_rate
     return churn / (churn + (1 - np.asarray(scores, dtype=float)) * (1 - train_churn_rate))
 
 
 class Intelligence:
-    """Rules fitted on the customer base: churn rate, persona names and value cutoffs."""
-
     def __init__(self, customers, scores, segment_ids):
         base = customers.assign(churn_score=scores, segment_id=segment_ids)
         self.train_churn_rate = float(base.loc[base['split'] == 'train', 'churn'].mean())
@@ -77,7 +62,6 @@ class Intelligence:
                                    ['High', 'Medium'], 'Low'), index=clv_potential.index)
 
     def enrich(self, raw, scores, segment_ids):
-        """CLV, risk and value tiers, priority and recommended action per customer."""
         df = add_clv(self._prepare(raw, scores, segment_ids), PERIODS_PER_YEAR)
         df['persona'] = df['segment_id'].map(self.personas)
         df['risk_tier'] = risk_tier(df['churn_probability'])
@@ -89,7 +73,6 @@ class Intelligence:
         df = add_recommended_action(df)
         return df[COLUMNS]
 
-    # ----------------------------------------------------------- summaries
     def kpis(self):
         df = self.portfolio
         return {'all_customers': portfolio_kpis(df),

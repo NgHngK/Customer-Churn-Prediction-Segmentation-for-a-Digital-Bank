@@ -1,4 +1,3 @@
-"""API tests. Run from the deployment folder: python -m pytest tests -q"""
 import os
 import sys
 import tempfile
@@ -11,11 +10,11 @@ DEPLOYMENT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(DEPLOYMENT))
 os.environ['DB_PATH'] = str(Path(tempfile.mkdtemp()) / 'test.db')
 
-from fastapi.testclient import TestClient  # noqa: E402
+from fastapi.testclient import TestClient
 
-from api.main import app  # noqa: E402
-from core import config  # noqa: E402
-from core.features import INPUT_FIELDS  # noqa: E402
+from api.main import app
+from core import config
+from core.features import INPUT_FIELDS
 
 
 @pytest.fixture(scope='module')
@@ -41,7 +40,6 @@ def test_health(client):
 
 
 def test_predict_matches_saved_model(client, customers):
-    """The API must reproduce the score of the model team's checkpoint."""
     sys.path.insert(0, str(config.MODELS_DIR))
     from inference import predict as model_predict
 
@@ -55,7 +53,6 @@ def test_predict_matches_saved_model(client, customers):
 
 
 def test_intelligence_matches_module_output():
-    """CLV, priority and actions must equal the Customer Intelligence module's own output."""
     from core.scoring import get_scorer
 
     path = config.PROJECT_ROOT / 'data' / 'processed' / 'customer_intelligence_merged.csv'
@@ -72,7 +69,6 @@ def test_intelligence_matches_module_output():
 
 
 def test_new_customer_gets_intelligence(client, customers):
-    """A customer not in the bank data gets the same fields as a known customer."""
     row = record(customers.iloc[2])
     row.pop('customer_id')
     row['balance'] = 250000.0
@@ -166,7 +162,6 @@ def test_monitoring_summary(client):
 
 
 def test_small_samples_do_not_raise_false_retrain(customers):
-    """PSI is noisy on small batches, so unchanged data must never trigger RETRAIN."""
     from monitoring.monitor import evaluate_batch
 
     test = customers[customers['split'] == 'test']

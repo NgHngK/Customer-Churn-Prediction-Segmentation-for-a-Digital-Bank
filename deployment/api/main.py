@@ -1,8 +1,3 @@
-"""Churn risk and segmentation API for bank staff tools.
-
-Run from the deployment folder:
-    uvicorn api.main:app --reload
-"""
 import json
 import threading
 from contextlib import asynccontextmanager
@@ -32,7 +27,6 @@ def _reports_complete():
 
 
 def _ensure_monitoring_reports():
-    """Build the simulated monitoring reports once if they are missing."""
     with _monitoring_lock:
         if _reports_complete():
             return
@@ -97,7 +91,6 @@ def _predictions(frame, records, explain):
     return results, out
 
 
-# --------------------------------------------------------------------- service
 @app.get('/', tags=['service'])
 def root():
     return {'service': app.title, 'docs': '/docs', 'health': '/health'}
@@ -137,7 +130,6 @@ def model_info():
     }
 
 
-# ------------------------------------------------------------------ predictions
 @app.post('/predict', response_model=Prediction, tags=['prediction'])
 def predict(customer: CustomerInput, explain: bool = True, source: Literal['api', 'what-if'] = 'api'):
     record = customer.model_dump()
@@ -163,7 +155,6 @@ def predict_batch(batch: BatchInput, explain: bool = False):
     return BatchPrediction(predictions=out, summary=summary)
 
 
-# -------------------------------------------------------------------- customers
 @lru_cache(maxsize=1)
 def _portfolio():
     scorer = get_scorer()
@@ -188,7 +179,6 @@ def list_customers(risk_tier: Optional[Literal['High', 'Medium', 'Low']] = None,
                    country: Optional[Literal['France', 'Germany', 'Spain']] = None,
                    sort: Literal['risk', 'priority', 'value_loss'] = 'risk',
                    limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0)):
-    """Customers sorted by churn risk (default), by retention priority rank or by expected value loss."""
     table = _portfolio()
     if risk_tier:
         table = table[table['risk_tier'] == risk_tier]
@@ -213,7 +203,6 @@ def list_customers(risk_tier: Optional[Literal['High', 'Medium', 'Low']] = None,
 
 @app.get('/customers/{customer_id}', tags=['customers'])
 def get_customer(customer_id: int, explain: bool = True):
-    """Look up a customer of the bank and score their current profile."""
     scorer = get_scorer()
     if customer_id not in scorer.customers.index:
         raise HTTPException(404, f'Customer {customer_id} not found')
@@ -227,7 +216,6 @@ def get_customer(customer_id: int, explain: bool = True):
 
 @app.get('/sample-input', tags=['prediction'])
 def sample_input(n: int = Query(20, ge=1, le=1000), seed: int = 0):
-    """Customers in the /predict input format, for testing and as a CSV template."""
     scorer = get_scorer()
     rows = scorer.customers.sample(n, random_state=seed)[['customer_id'] + INPUT_FIELDS]
     return json.loads(rows.to_json(orient='records'))
@@ -260,10 +248,8 @@ def portfolio_summary():
     }
 
 
-# ------------------------------------------------------------------ monitoring
 @app.get('/monitoring/summary', tags=['monitoring'])
 def monitoring_summary():
-    """Drift, performance and retraining status for the simulated 2026 batches."""
     path = config.REPORTS_DIR / 'summary.json'
     if not path.is_file():
         raise HTTPException(503, 'Monitoring reports are being generated. Try again in a minute.')
@@ -272,7 +258,6 @@ def monitoring_summary():
 
 @app.get('/monitoring/reports/{batch}', tags=['monitoring'])
 def monitoring_report(batch: str):
-    """Evidently HTML report for one batch, for example 2026-03."""
     path = config.REPORTS_DIR / f'drift_report_{batch}.html'
     if not path.is_file():
         raise HTTPException(404, f'No report for {batch}')
@@ -281,7 +266,6 @@ def monitoring_report(batch: str):
 
 @app.get('/monitoring/live', tags=['monitoring'])
 def monitoring_live(report: bool = False):
-    """Data and prediction drift of recent /predict requests against the training data."""
     from monitoring.monitor import evaluate_batch
 
     t = config.load_thresholds()
@@ -302,7 +286,6 @@ def monitoring_live(report: bool = False):
 
 @app.get('/monitoring/requests', tags=['monitoring'])
 def monitoring_requests(limit: int = Query(20, ge=1, le=500)):
-    """Most recent logged predictions."""
     stats = store.stats()
     logged = store.recent(limit=limit, sources=('api', 'batch', 'lookup')).drop(columns='features')
     return {'by_source': json.loads(stats.to_json(orient='records')),

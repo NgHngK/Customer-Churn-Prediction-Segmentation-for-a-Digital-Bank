@@ -1,13 +1,3 @@
-"""Simulated production batches for monitoring.
-
-The bank has no data after the 2025 snapshot, so each month of 2026 is built
-from the test customers (never used in training) and then changed by a business
-scenario. The scenarios are team assumptions used to show how the monitoring
-reacts. They are not forecasts.
-
-Labels are kept from the test set except where a scenario changes them
-(concept drift), so performance can be measured for every batch.
-"""
 import numpy as np
 import pandas as pd
 
@@ -36,7 +26,6 @@ SCENARIOS = [
 
 
 def _scale_activity(df, factor, rng, customers=None):
-    """Scale transaction counts and amounts and keep the totals consistent."""
     mask = np.ones(len(df), bool) if customers is None else customers
     f = np.where(mask, factor * rng.normal(1, 0.03, len(df)), 1.0)
     for column in ['mobile_tx_12m', 'atm_tx_12m', 'branch_tx_12m']:
@@ -83,7 +72,6 @@ def _rate_war(df, rng):
     rich_stayers = (df['balance'] > 100_000) & (df['churn'] == 0)
     leave = rich_stayers & (rng.random(len(df)) < 0.30)
     df.loc[leave, 'churn'] = 1
-    # A few churners are won back by the bank's own offers
     back = (df['churn'] == 1) & (df['balance'] < 20_000) & (rng.random(len(df)) < 0.20)
     df.loc[back, 'churn'] = 0
     df['net_cashflow_12m'] = (df['net_cashflow_12m'] - rng.normal(500, 300, len(df)) * (df['balance'] > 100_000)).round(2)
@@ -91,7 +79,6 @@ def _rate_war(df, rng):
 
 
 def build_batches(test: pd.DataFrame):
-    """Return a list of (batch_id, name, description, DataFrame with INPUT_FIELDS + churn)."""
     rng = np.random.default_rng(SEED)
     base = test[['customer_id'] + INPUT_FIELDS + ['churn']].reset_index(drop=True)
     batches = []

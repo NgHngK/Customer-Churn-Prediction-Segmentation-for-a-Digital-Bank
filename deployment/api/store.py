@@ -1,8 +1,3 @@
-"""Prediction log in SQLite.
-
-Free cloud containers lose their disk on restart, so the log covers the current
-session only. A hosted database would keep it permanently.
-"""
 import json
 import sqlite3
 from contextlib import closing
@@ -38,7 +33,6 @@ def init():
 
 
 def log_predictions(records, results, source):
-    """records is a list of input dicts and results is the DataFrame from Scorer.score."""
     now = datetime.now(timezone.utc).isoformat(timespec='seconds')
     rows = [(now, source, None if rec.get('customer_id') is None else str(rec['customer_id']),
              float(res.churn_score), res.risk_tier, int(res.segment_id), config.MODEL_VERSION,

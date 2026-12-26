@@ -1,14 +1,8 @@
-"""Turn raw customer fields into the features the saved models expect.
-
-The formulas are the same as in the team's feature engineering step and give
-identical values on data/final/final_features.csv.
-"""
 import numpy as np
 import pandas as pd
 
 INCOME_FLOOR = 12_000
 
-# Fields a client sends. Everything else the models use is derived below.
 PROFILE_FIELDS = [
     'credit_score', 'country', 'gender', 'age', 'tenure', 'balance', 'products_number',
     'credit_card', 'active_member', 'estimated_salary',
@@ -23,7 +17,6 @@ BEHAVIOR_FIELDS = [
 ]
 INPUT_FIELDS = PROFILE_FIELDS + BEHAVIOR_FIELDS
 
-# May be empty: short history, no complaint, or no open complaint
 OPTIONAL_FIELDS = [
     'tx_trend_slope_12m', 'login_trend_slope_12m', 'tx_cv_12m', 'tx_q4_vs_q3_ratio',
     'avg_resolution_days', 'avg_pending_days', 'avg_csat_score',
@@ -36,9 +29,7 @@ def _ratio(numerator, denominator):
 
 
 def derive_features(raw: pd.DataFrame) -> pd.DataFrame:
-    """Add the engineered columns to a table of raw customer fields."""
     df = raw.copy()
-    # JSON nulls arrive as None in object columns. The models need real numbers or NaN
     for column in df.columns:
         if column not in CATEGORICAL_FIELDS:
             df[column] = pd.to_numeric(df[column], errors='coerce')
@@ -50,7 +41,6 @@ def derive_features(raw: pd.DataFrame) -> pd.DataFrame:
     df['inactive_50_plus'] = ((df['age'] >= 50) & (df['active_member'] == 0)).astype(int)
     df['is_dormant'] = (df['recency_days'] > 60).astype(int)
     df['avg_payment'] = _ratio(df['tx_amount_12m'], df['successful_tx_12m'])
-    # Rounded as in the team's data pipeline, so scores match the stored features
     df['avg_monthly_amount_2025'] = _ratio(df['tx_amount_12m'], df['active_months_2025']).round(2)
     df['avg_monthly_complaints'] = _ratio(df['complaints_12m'], df['active_months_2025']).round(4)
     df['mobile_tx_share'] = _ratio(df['mobile_tx_12m'], df['tx_count_12m']).round(3)

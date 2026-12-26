@@ -1,5 +1,3 @@
-"""Check the Kaggle-based dataset: integrity, consistency, realism and label leakage."""
-
 import numpy as np
 import pandas as pd
 from sklearn.compose import make_column_transformer
@@ -19,7 +17,6 @@ master = pd.read_csv(FINAL_DIR / "final_merged.csv")
 monthly = pd.read_csv(OUTPUT_DIR / "monthly_behavior_clean.csv").sort_values(["customer_id", "year_month"])
 tickets = pd.read_csv(OUTPUT_DIR / "customer_complaints_clean.csv")
 
-# 1. Hard rules
 by_id = master.set_index("customer_id")
 opened = pd.to_datetime(by_id["account_open_date"])
 last_tx = pd.to_datetime(by_id["last_tx_date"])
@@ -57,7 +54,6 @@ print("== 1. Hard rules")
 for name, passed in checks.items():
     print("PASS" if passed else "FAIL", "-", name)
 
-# 2. Realism
 monthly = monthly.merge(kaggle[["customer_id", "churn", "active_member", "balance", "estimated_salary"]], on="customer_id")
 print("\n== 2. Realism")
 print(monthly.groupby("active_member")[["tx_count", "app_login_count"]].mean().round(1).to_string())
@@ -87,7 +83,6 @@ open_days = tickets.loc[tickets["is_resolved"] == 0, "pending_days"]
 print(f"Open tickets: {len(open_days) / len(tickets):.1%} of all tickets; open for 90+ days: {(open_days > 90).sum() / len(tickets):.1%}")
 print("Resolution days:", tickets["resolution_days"].describe(percentiles=[0.5, 0.75, 0.9, 0.99]).round(1).to_dict())
 
-# 3. Leakage
 target = master["churn"]
 profile = [c for c in kaggle.columns if c not in ("customer_id", "churn")]
 behavior = [c for c in master.columns if c not in [*kaggle.columns, "account_open_date", "last_tx_date"]]

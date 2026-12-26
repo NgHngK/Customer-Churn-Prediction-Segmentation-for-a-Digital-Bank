@@ -1,16 +1,3 @@
-"""
-Data cleaning utilities for customer churn prediction and segmentation.
-
-Contains functions for cleaning customer information, monthly
-banking behavior and customer complaints.
-
-These functions are used by clean_and_merge.py to process data
-from data/kaggle/ and data/synthetic_raw/.
-
-Cleaned tables are saved in data/cleaned/.
-The merged customer dataset is saved in data/final/final_merged.csv.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -130,7 +117,6 @@ def clean_monthly_behavior(raw_df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     df.loc[zero_succ_miss, "tx_total_amount"] = 0.0
     imputed_tickets = df.loc[pos_succ_miss, "customer_id"].map(cust_ticket).fillna(global_ticket)
     imputed_amt = (succ_tx[pos_succ_miss] * imputed_tickets).round(2)
-    # Never let imputed tx_total_amount exceed actual monthly_outflow
     df.loc[pos_succ_miss, "tx_total_amount"] = np.minimum(imputed_amt, df.loc[pos_succ_miss, "monthly_outflow"]).round(2)
 
     p99_login = float(df.loc[df["app_login_count"] <= 150, "app_login_count"].quantile(0.99))
@@ -184,7 +170,6 @@ def clean_complaints(raw_df: pd.DataFrame, max_resolution_days: int = 35) -> tup
     resolved_mask = df["is_resolved"] == 1
     open_mask = ~resolved_mask
 
-    # Clean resolution_days strictly for RESOLVED tickets; leave NaN for OPEN tickets
     neg_res = resolved_mask & (df["resolution_days"] < 0)
     df.loc[neg_res, "resolution_days"] = df.loc[neg_res, "resolution_days"].abs()
     df.loc[resolved_mask, "resolution_days"] = df.loc[resolved_mask, "resolution_days"].clip(lower=0, upper=max_resolution_days)
@@ -195,11 +180,9 @@ def clean_complaints(raw_df: pd.DataFrame, max_resolution_days: int = 35) -> tup
     )
     df.loc[open_mask, "resolution_days"] = np.nan
 
-    # Clean pending_days strictly for OPEN tickets; leave NaN for RESOLVED tickets
     df.loc[open_mask, "pending_days"] = days_to_snapshot[open_mask].astype(float)
     df.loc[resolved_mask, "pending_days"] = np.nan
 
-    # CSAT: impute ONLY for resolved tickets; leave NaN for open tickets
     df["csat_missing_flag"] = df["satisfaction_score"].isna().astype(int)
     med_resolved_csat = round(float(df.loc[resolved_mask, "satisfaction_score"].median()))
     df.loc[resolved_mask, "satisfaction_score"] = df.loc[resolved_mask, "satisfaction_score"].fillna(med_resolved_csat)
@@ -272,7 +255,6 @@ def build_customer_master(
     mon_agg["net_cashflow_12m"] = (mon_agg["total_inflow_12m"] - mon_agg["total_outflow_12m"]).round(2)
     mon_agg = mon_agg.drop(columns=["total_inflow_12m", "total_outflow_12m"])
 
-    # Full-month OLS slopes (tx, login, balance) strictly excluding partial opening month
     full_mon = mon_sorted[~mon_sorted["is_partial_open_month"]]
     trend_rows = []
 

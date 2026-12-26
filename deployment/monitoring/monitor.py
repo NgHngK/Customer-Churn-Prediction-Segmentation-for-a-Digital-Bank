@@ -1,10 +1,3 @@
-"""Data drift, prediction drift and performance checks with retraining triggers.
-
-Reference data: the training customers, scored by the deployed model.
-Current data: a batch of customers (simulated month or logged API requests).
-Evidently computes PSI per feature and builds the HTML report. The triggers in
-thresholds.json turn the numbers into OK / WARNING / RETRAIN.
-"""
 from functools import lru_cache
 from pathlib import Path
 
@@ -23,18 +16,15 @@ STATUS_ORDER = {'OK': 0, 'WARNING': 1, 'RETRAIN': 2}
 
 
 def monitored_features(scorer):
-    """Inputs of both deployed models, in a stable order."""
     return list(dict.fromkeys(scorer.class_features + scorer.cluster_features))
 
 
 def key_features(scorer, count):
-    """Most important classifier inputs (XGBoost gain, one-hot columns summed)."""
     importance = pd.Series(scorer.classifier['model'].feature_importances_, index=scorer.encoded_sources)
     return importance.groupby(level=0).sum().sort_values(ascending=False).index[:count].tolist()
 
 
 def prepare(raw, scorer):
-    """Model features plus score and predicted label for one batch."""
     features = derive_features(raw)
     scores = scorer.churn_scores(features)
     columns = monitored_features(scorer)
@@ -76,14 +66,12 @@ def _performance(current):
 
 
 def evaluate_batch(current_raw, report_path=None):
-    """Run every check on one batch. Returns a JSON-ready dict."""
     scorer = get_scorer()
     thresholds = config.load_thresholds()
     reference = reference_data()
     current = prepare(current_raw, scorer)
     with_labels = 'churn' in current and current['churn'].nunique() == 2
     feature_names = monitored_features(scorer)
-    # PSI is unstable on mostly empty columns, so those are checked by missing rate only
     filled = reference[feature_names].notna().mean()
     drift_features = [c for c in feature_names if filled[c] >= thresholds['min_filled_share_for_psi']]
     sparse_features = [c for c in feature_names if c not in drift_features]
@@ -91,19 +79,16 @@ def evaluate_batch(current_raw, report_path=None):
     drift_columns = drift_features + ['churn_score']
     keep = columns + (['churn', 'churn_prediction'] if with_labels else [])
 
-    # PSI needs large samples. Smaller batches (for example a few live requests) use
-    # Evidently's statistical tests instead: KS for numbers, chi-square for categories.
     use_psi = len(current) >= thresholds['psi_min_rows']
     if use_psi:
         methods = dict(method=thresholds['drift_method'])
         cutoff = thresholds['feature_psi_threshold']
-        is_drift = lambda v: v >= cutoff  # noqa: E731
+        is_drift = lambda v: v >= cutoff
         drift_rule = f'PSI >= {cutoff}'
     else:
-        # Set explicitly: Evidently would pick distances because the reference is large
         methods = dict(num_method='ks', cat_method='chisquare')
         cutoff = thresholds['small_sample_p_value']
-        is_drift = lambda v: v < cutoff  # noqa: E731
+        is_drift = lambda v: v < cutoff
         drift_rule = f'test p-value < {cutoff}'
 
     definition = _definition(keep, with_labels)
@@ -129,14 +114,12 @@ def evaluate_batch(current_raw, report_path=None):
     if use_psi:
         key_drifted = [c for c in drifted if c in important]
     else:
-        # Many features are tested at once: a single key feature needs a Bonferroni-adjusted p-value
         strict = cutoff / len(drift_features)
         key_drifted = [c for c in drifted if c in important and values[c] < strict]
 
     missing_ref = reference[feature_names].isna().mean()
     missing_cur = current[feature_names].isna().mean()
     missing_jump = (missing_cur - missing_ref)
-    # The rise must also be larger than sampling noise (3 standard errors)
     noise = 3 * np.sqrt(missing_ref * (1 - missing_ref) / len(current))
     alert = (missing_jump >= thresholds['missing_rate_increase_warning']) & (missing_jump > noise)
     missing_alerts = missing_jump[alert].round(3).to_dict()
@@ -168,13 +151,11 @@ def evaluate_batch(current_raw, report_path=None):
 
 
 def baseline_metrics(scorer=None):
-    """Test-set metrics saved with the deployed classifier."""
     metrics = (scorer or get_scorer()).classifier['metrics']
     return {k: float(metrics[k]) for k in ['roc_auc', 'pr_auc', 'precision', 'recall', 'f1']}
 
 
 def decide(result, t, scorer):
-    """Apply the retraining triggers. Returns (status, list of reasons)."""
     reasons = []
 
     def flag(level, text):
