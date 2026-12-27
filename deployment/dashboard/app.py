@@ -1,11 +1,15 @@
+from pathlib import Path
+
 import streamlit as st
 
 import ui
 from api_client import ApiError, connect, health
 
-st.set_page_config(page_title='Customer Retention Desk', page_icon='assets/icon.svg', layout='wide', initial_sidebar_state=270)
+ASSETS = Path(__file__).resolve().parent / 'assets'
+
+st.set_page_config(page_title='Customer Retention Desk', page_icon=str(ASSETS / 'icon.svg'), layout='wide', initial_sidebar_state=270)
 ui.apply_theme()
-st.logo('assets/logo.svg', icon_image='assets/icon.svg', size='large')
+st.logo(str(ASSETS / 'logo.svg'), icon_image=str(ASSETS / 'icon.svg'), size='large')
 
 customer_page = st.Page('views/customer.py', title='Customer profile', url_path='customer', icon=':material/person:')
 navigation = st.navigation({
