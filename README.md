@@ -43,12 +43,12 @@ This starts the API and the dashboard, then opens http://127.0.0.1:8501 in the b
 
 | Folder | Content |
 | --- | --- |
-| [data](data/README.md) | Kaggle data, generated behavior and final feature table |
-| [data_engineering](data_engineering/README.md) | Data generation, cleaning, feature engineering and checks |
-| [eda](eda/README.md) | Exploratory analysis notebooks |
-| [models](models/README.md) | Churn classification and customer segmentation |
-| [customer_intelligence](customer_intelligence/README.md) | Customer value, retention priority and recommendations |
-| [deployment](deployment/README.md) | API, dashboard, monitoring, Docker files and tests |
+| [data](data/) | Kaggle data, generated behavior and final feature table |
+| [data_engineering](data_engineering/) | Data generation, cleaning, feature engineering and checks |
+| [eda](eda/) | Exploratory analysis notebooks |
+| [models](models/) | Churn classification and customer segmentation |
+| [customer_intelligence](customer_intelligence/) | Customer value, retention priority and recommendations |
+| [deployment](deployment/) | API, dashboard, monitoring, Docker files and tests |
 | [docs](docs/kaggle_behavior_data.md) | Data dictionary |
 
 ## Run the deployment step by step
@@ -136,7 +136,7 @@ python data_engineering/validate_data.py
 python -m jupyter lab eda
 ```
 
-Notebooks `01` to `08` are independent and can be run in any order. See [eda](eda/README.md) for what each one covers.
+Notebooks `01` to `08` are independent and can be run in any order. See [eda](eda/) for what each one covers.
 
 **3. Models**
 
