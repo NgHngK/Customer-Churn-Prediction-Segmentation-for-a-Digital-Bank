@@ -1,26 +1,61 @@
 # Customer Churn Prediction and Segmentation for a Digital Bank
 
-This project predicts which customers of a digital bank are likely to leave, groups them by behavior, and recommends whom to contact first. The results are available through an API and a dashboard for bank staff.
+Customer churn is a major problem for banks. This project combines machine learning and customer value analysis to identify customers at risk of leaving, understand their banking behavior, and decide which customers to contact first. It was developed for the Introduction to Business Analytics (IT4063E) course at Hanoi University of Science and Technology.
 
-- Dashboard: https://churn-retention-desk.streamlit.app
-- API documentation: https://churn-retention-api-zmbg.onrender.com/docs
+The study uses 10,000 customers from a public Kaggle dataset. Since the original data contain no activity history, we simulate monthly transactions, app usage, cash flows, balances and complaints for 2025. The original customer profiles and churn labels remain unchanged. We assume that churn refers to the following 12 months (2026), since the source does not provide churn dates.
+
+- [Live dashboard](https://churn-retention-desk.streamlit.app)
+- [API documentation](https://churn-retention-api-zmbg.onrender.com/docs)
+- [Final project report](docs/Business%20Analytics-1.pdf)
+
+## Project workflow
+
+Data preparation and exploratory analysis are followed by feature analysis, churn classification and customer segmentation. The selected models are used to estimate customer lifetime value (CLV), rank customers by expected loss and recommend retention actions. A FastAPI service and a Streamlit dashboard deliver the results and monitor model performance.
+
+## Main results
+
+| Task | Selected method | Result |
+| --- | --- | --- |
+| Churn prediction | XGBoost, 38 features | Test ROC-AUC 0.8906; AP 0.7642; recall 79.36%; F1 0.6674 |
+| Customer segmentation | K-Means, 13 behavioral features, K = 4 | Silhouette 0.1455; mean resampling ARI 0.9713; smallest segment 5.64% |
+| Customer targeting | Churn probability × potential CLV | 80.5% of churners' potential CLV captured by contacting 20% of test customers; 70.9% for risk alone |
+| Retention campaign | 1,952 high-priority customers | Estimated cost €219.6k; gross value saved €1.1643M; net ROI 4.30 (430%) |
+| Monitoring | Six simulated months | A deposit-rate shock lowers ROC-AUC to 0.796 despite no flagged input drift |
+
+XGBoost outperforms an RFM-based logistic regression (ROC-AUC 0.6054) and slightly outperforms a WoE scorecard using the same 38 features (0.8792) in five-fold cross-validation. The four customer segments are stable but overlap. They are useful for describing customer behavior rather than identifying separate natural groups.
+
+These results describe a simulation. The behavioral data were generated partly from the churn label, and campaign returns depend on assumed costs and save rates. Neither predictive performance nor the effect of retention actions has been validated with real bank data.
+
+## Repository structure
+
+| Module | Description |
+| --- | --- |
+| [data/](data/) | Original, simulated, cleaned and final datasets |
+| [data_engineering/](data_engineering/README.md) | Data generation, cleaning, feature engineering, validation and data dictionary |
+| [eda/](eda/README.md) | Exploratory analysis and traditional baselines |
+| [models/](models/README.md) | Model training, evaluation and inference |
+| [models/feature_analysis/](models/feature_analysis/README.md) | Missing values, distributions and correlations |
+| [models/classification/](models/classification/README.md) | Churn classification and model comparison |
+| [models/clustering/](models/clustering/README.md) | Customer segmentation and cluster selection |
+| [customer_intelligence/](customer_intelligence/README.md) | CLV, retention priorities and campaign analysis |
+| [deployment/](deployment/README.md) | API, dashboard, tests and monitoring |
+| [docs/](docs/) | Final project report |
 
 ## Quick start
 
-**1. Get the code**
+Clone the repository and install the dependencies with Python 3.11.
 
 ```bash
 git clone https://github.com/NgHngK/Customer-Churn-Prediction-Segmentation-for-a-Digital-Bank.git
 cd Customer-Churn-Prediction-Segmentation-for-a-Digital-Bank
 ```
 
-**2. Install the libraries**
-
 Windows (PowerShell):
 
 ```powershell
 py -3.11 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
+.\run.bat
 ```
 
 macOS or Linux:
@@ -28,117 +63,26 @@ macOS or Linux:
 ```bash
 python3.11 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python run.py
 ```
 
-**3. Start the app**
+The launcher starts the API and the dashboard, then opens http://127.0.0.1:8501. Press `Ctrl+C` to stop the processes started by the launcher. The saved model checkpoints and final data are already included, so retraining is not required to use the application.
 
-| System | Command |
-| --- | --- |
-| Windows | `.\run` |
-| macOS or Linux | `.venv/bin/python run.py` |
+See [deployment](deployment/README.md) for manual startup, Docker, online deployment, tests and monitoring.
 
-This starts the API and the dashboard, then opens http://127.0.0.1:8501 in the browser. Press `Ctrl+C` to stop both.
+## Reproduce the analysis
 
-## Project structure
-
-| Folder | Content |
-| --- | --- |
-| [data](data/) | Kaggle data, generated behavior and final feature table |
-| [data_engineering](data_engineering/) | Data generation, cleaning, feature engineering and checks |
-| [eda](eda/) | Exploratory analysis notebooks |
-| [models](models/) | Churn classification and customer segmentation |
-| [customer_intelligence](customer_intelligence/) | Customer value, retention priority and recommendations |
-| [deployment](deployment/) | API, dashboard, monitoring, Docker files and tests |
-| [docs](docs/kaggle_behavior_data.md) | Data dictionary |
-
-## Run the deployment step by step
-
-Activate the environment in every new terminal. All commands below assume it is active.
-
-| System | Command |
-| --- | --- |
-| Windows (PowerShell) | `.venv\Scripts\Activate.ps1` |
-| macOS or Linux | `source .venv/bin/activate` |
-
-### API
-
-```bash
-cd deployment
-python -m uvicorn api.main:app --port 8000
-```
-
-Open http://127.0.0.1:8000/health to check that it is running. The value of `model_version` should be `xgboost-filtered-38-tuned_kmeans-k4`. All endpoints can be tried at http://127.0.0.1:8000/docs.
-
-### Dashboard
-
-Keep the API running and open a second terminal in the project folder:
-
-```bash
-cd deployment/dashboard
-python -m streamlit run app.py
-```
-
-The dashboard uses the API at `http://localhost:8000`. To use another address, set `API_URL` before starting it:
-
-| System | Command |
-| --- | --- |
-| Windows (PowerShell) | `$env:API_URL = "http://127.0.0.1:8010"` |
-| macOS or Linux | `export API_URL=http://127.0.0.1:8010` |
-
-### Monitoring
-
-```bash
-cd deployment
-python -m monitoring.run_monitoring
-```
-
-This checks six simulated months and writes the reports to `deployment/monitoring/reports/`. The API creates the reports by itself if they are missing.
-
-### Tests
-
-```bash
-cd deployment
-python -m pytest tests -q
-```
-
-### Docker
-
-Run from the project folder:
-
-```bash
-docker build -f deployment/docker/api.Dockerfile -t churn-api .
-docker run -p 8000:8000 churn-api
-```
-
-### Deploy online
-
-| Service | Platform | Settings |
-| --- | --- | --- |
-| API | Render web service (Docker) | Dockerfile: `deployment/docker/api.Dockerfile`; build context: project root; health check: `/health` |
-| Dashboard | Streamlit Community Cloud | Main file: `deployment/dashboard/app.py`; Python 3.11; secret: `API_URL = "https://<your-api-address>"` |
-
-Deploy the API first, because the dashboard needs its address.
-
-## Reproduce the full analysis
-
-**1. Data**
+Run the following commands from the repository root after activating the environment (`.venv\Scripts\Activate.ps1` in PowerShell, or `source .venv/bin/activate` on macOS/Linux). In Git Bash on Windows, use `source .venv/Scripts/activate`.
 
 ```bash
 python data_engineering/generate_synthetic.py
 python data_engineering/clean_and_merge.py
 python data_engineering/build_features.py
 python data_engineering/validate_data.py
+python -m jupyter lab
 ```
 
-**2. Exploratory analysis**
-
-```bash
-python -m jupyter lab eda
-```
-
-Notebooks `01` to `08` are independent and can be run in any order. See [eda](eda/) for what each one covers.
-
-**3. Models**
+In Jupyter, run the exploratory notebooks in `eda/01_...` through `eda/07_...`, then `models/feature_analysis/analyze_features.ipynb` and the two `models/*/feature_selection.ipynb` notebooks. These create the feature lists used for training. Close Jupyter or use another activated terminal for the following commands:
 
 ```bash
 python models/clustering/main.py
@@ -146,9 +90,7 @@ python models/classification/tune.py
 python models/classification/main.py
 ```
 
-Saved checkpoints are reused. To train again after a change in data, code or library versions, first move the `checkpoints` folders in `models/clustering` and `models/classification` to another place.
-
-**4. Customer intelligence**
+Open the two `ablation_study.ipynb` notebooks and `eda/08_traditional_baselines.ipynb` to review the model comparisons. See [models](models/README.md) for checkpoint handling and inference. If the configuration changes, back up the existing checkpoint folders before retraining.
 
 ```bash
 python -m customer_intelligence.pipeline
@@ -156,3 +98,5 @@ python -m customer_intelligence.pipeline --data synthetic
 python -m customer_intelligence.charts.export
 python -m customer_intelligence.analysis.robustness
 ```
+
+The second command uses an earlier, fully simulated dataset that is provided for a separate method check. The main results use the Kaggle-based dataset. The [final report](docs/Business%20Analytics-1.pdf) describes the analysis, assumptions and limitations in detail.

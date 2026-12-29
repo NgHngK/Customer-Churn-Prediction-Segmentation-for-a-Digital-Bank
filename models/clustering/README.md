@@ -1,23 +1,33 @@
-# Customer Segmentation
+# Customer segmentation
 
-The results below are from the completed experiments on the supplied dataset. Generated files are not included in this package. Run the notebooks and scripts to reproduce the results and create checkpoints.
+We compare K-Means and E-Means to group customers with similar banking behavior. K-Means updates centroids after a full pass over the data. E-Means uses smaller batches and an exponential moving average to update centroids. The implementation uses `faiss.contrib.e_means.NumpyEmeans` with five epochs. Speed is not a deciding factor for 10,000 customers.
 
-## Feature selection and preprocessing
+Clustering fits all customers without using churn as an input. Churn rates are used after fitting to describe the segments. However, the generated behavioral features partly depend on the original churn label, so differences between segments must be interpreted within the simulation.
 
-We compare K-Means and E-Means to group customers with similar banking behavior. We use customer profile and behavior features without using the churn label. The churn label is only used to describe the resulting groups.
+## Feature sets and preprocessing
 
-We test seven Kaggle features, 15 behavior features, a compact set of 13 behavior features, 24 merged features, 20 selected features, 47 numerical features and 33 filtered numerical features. We use an absolute Spearman correlation threshold of 0.85 to check redundant features.
+| Feature set | Features | Description |
+| --- | ---: | --- |
+| Kaggle | 7 | Numeric original profile features |
+| Behavior | 15 | Behavioral features |
+| Behavior compact | 13 | Reduced behavior set with the Q4/Q3 transaction ratio |
+| Merged | 24 | Profile and behavioral features |
+| Selected | 20 | Merged set after correlation filtering |
+| Full numeric | 47 | All eligible numeric predictors |
+| Full filtered | 33 | Full numeric set after correlation filtering |
 
-Features have different ranges and distributions. We compare median imputation and StandardScaler, log transformation and percentile clipping with StandardScaler, and log transformation and clipping with RobustScaler. We also test PCA with 90% and 95% retained variance.
+The filter removes constants and keeps the first feature in pairs with absolute Spearman correlation above 0.85. The compact behavior set removes `balance_trend_slope_12m`, `tx_last3_vs_before` and `login_last3_vs_before` from the 15-feature set and adds `tx_q4_vs_q3_ratio`. It avoids redundant signals and uses features available in the API. The final inputs describe behavior rather than demographics. See [selected_features.json](selected_features.json) for all feature names.
 
-## Model comparison
+We compare three preprocessing methods: `standard` (median imputation and StandardScaler), `log_clip` (log transform nonnegative features with skewness above 2, clip at the 1st and 99th percentiles, median imputation and StandardScaler), and `robust` (the same transformations with RobustScaler). PCA with 90% or 95% retained variance is also tested.
 
-We test K from 2 to 12 for 12 input and preprocessing configurations with both algorithms, giving 264 experiments. We compare Silhouette Score, Davies-Bouldin Index, Calinski-Harabasz Index, mean squared distance, stability and minimum cluster share. Reference Silhouette evaluates the labels in the same 47-feature reference space. The search prefers stability of at least 0.75 and a minimum cluster share of 5%. These are practical selection rules, not statistical significance tests.
+## Initial search
 
-The table reports the selected K for each configuration.
+We test 12 input and preprocessing configurations, two algorithms and K from 2 to 12, giving 264 experiments. The metrics are Silhouette, Davies-Bouldin, Calinski-Harabasz, mean squared distance to centroids, stability and minimum cluster share. Silhouette uses a sample of 800 customers. Reference Silhouette measures the same labels in the common 47-feature space after log transformation, clipping and scaling. Stability is the mean Adjusted Rand Index (ARI) between the full-data labels and assignments from two refits on 80% subsamples.
+
+For each configuration, we choose the highest Silhouette among solutions with stability of at least 0.75 and a smallest cluster of at least 5%. If none qualify, we drop the stability condition. If no solution meets the size condition, we choose the highest Silhouette without either condition. These are practical rules, not significance tests.
 
 | Dataset | Processing | Model | K | Silhouette | Reference | Stability | Min. share |
-| --- | --- | --- | --- | --- | --- | --- | --- |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | Kaggle | log_clip | K-Means | 5 | 0.1668 | 0.0270 | 0.7641 | 12.77% |
 | Kaggle | log_clip | E-Means | 5 | 0.1643 | 0.0206 | 0.3468 | 15.09% |
 | Behavior | log_clip | K-Means | 2 | 0.2784 | 0.1467 | 0.9841 | 26.34% |
@@ -43,14 +53,14 @@ The table reports the selected K for each configuration.
 | Full filtered | log_clip | K-Means | 3 | 0.1173 | 0.1157 | 0.9807 | 5.81% |
 | Full filtered | log_clip | E-Means | 3 | 0.1173 | 0.1157 | 0.9850 | 5.81% |
 
-K-Means gives the same results on every run. A few E-Means results changed between faiss installations, so E-Means is only a comparison.
+E-Means does not consistently improve on K-Means, and some results vary between FAISS installations. If its implementation is unavailable, the search can skip E-Means. The 264 results and other metrics are in [results_clustering.json](results_clustering.json).
 
-## PCA and feature selection
+## Feature and PCA comparison
 
-The following comparison uses K-Means at K = 3 with log transformation, clipping and standard scaling.
+This table compares K-Means at a fixed K of 3 using log_clip preprocessing. It separates the effect of feature selection from changes in K.
 
 | Dataset | Dimensions | Silhouette | Reference | Stability |
-| --- | --- | --- | --- | --- |
+| --- | ---: | ---: | ---: | ---: |
 | Kaggle | 7 | 0.1618 | 0.0302 | 0.9872 |
 | Behavior | 15 | 0.2111 | 0.1001 | 0.9965 |
 | Merged | 24 | 0.1063 | 0.0863 | 0.9821 |
@@ -61,41 +71,45 @@ The following comparison uses K-Means at K = 3 with log transformation, clipping
 | Full numeric PCA 95% | 24 | 0.1290 | 0.1231 | 0.9769 |
 | Full filtered | 33 | 0.1173 | 0.1157 | 0.9807 |
 
-PCA reduces input dimensions but does not consistently improve the metrics. Original features are also easier to explain when describing customer groups.
+PCA reduces dimensions but does not consistently improve separation or stability. Original features are also easier to interpret when describing customer groups.
 
-## Selected model and customer profiles
+## Final model selection
 
-The highest silhouette overall is 0.79 (K = 2, 20 selected features, robust scaling), but its smaller group holds only 2.7% of customers, below the 5% minimum. Among solutions that meet the minimum, the highest is K = 2 on the same features with standard scaling (0.41). We do not use it either: it puts 95% of customers in one group, and the rule "no transaction for more than 60 days" gives the same labels for 99.4% of customers.
+The highest Silhouette is 0.7892 for the 20-feature robust K-Means solution at K = 2, but its smaller group contains only 2.72% of customers. Standard scaling gives 0.4055 with a 5.38% smaller group, but 95% of customers belong to one group. A simple rule based on no transactions for over 60 days gives the same labels for 99.4% of customers. These solutions provide little detail for retention planning.
 
-The final model is K-Means on the compact behavior set. This set removes three features that repeat others (Spearman above 0.85) and adds the Q4 / Q3 transaction ratio, so every input is available in the API. We refit each K on 20 samples of 80% of customers and take the largest K with average stability of at least 0.95 and no group below 5%.
+We therefore use K-Means on the 13-feature compact behavior set with log_clip preprocessing. We confirm K = 2 to 8 with 20 refits on 80% subsamples, keeping the full-data preprocessing fixed and comparing assignments on all customers. The final rule chooses the largest K with mean ARI of at least 0.95 and no group below 5%.
 
-| K | Silhouette | Stability (average) | Stability (lowest) | Smallest group |
-| --- | --- | --- | --- | --- |
+| K | Silhouette | Mean ARI | Lowest ARI | Smallest group |
+| --- | ---: | ---: | ---: | ---: |
 | 2 | 0.396 | 0.922 | 0.635 | 7.6% |
 | 3 | 0.166 | 0.979 | 0.957 | 6.3% |
-| 4 | 0.145 | 0.971 | 0.931 | 5.6% |
+| **4** | **0.145** | **0.971** | **0.931** | **5.6%** |
 | 5 | 0.139 | 0.820 | 0.574 | 5.6% |
 | 6 | 0.137 | 0.839 | 0.706 | 5.4% |
 | 7 | 0.144 | 0.784 | 0.501 | 2.6% |
 | 8 | 0.135 | 0.813 | 0.569 | 2.6% |
 
-K = 4 is selected. Churn was not used to build the groups and is shown only to describe them.
+K = 3 and K = 4 meet both conditions. K = 4 is selected because it gives more detail while remaining stable. The selected model has Silhouette 0.1455, Reference Silhouette 0.0941, Davies-Bouldin 1.9539, Calinski-Harabasz 1885.3710, mean squared distance 8.3023, mean ARI 0.9713 and a minimum cluster share of 5.64%. The `selected` flag in the search rows refers to the initial search; `selected_model` records the final choice.
 
-| Segment | Customers | Churn | Transactions / month | Logins / month | Days since last transaction | Transaction trend / month |
-| --- | --- | --- | --- | --- | --- | --- |
-| Engaged Core | 2,782 | 12.1% | 20.1 | 27.0 | 4 | +0.4% |
-| Light-use | 4,034 | 15.2% | 10.6 | 14.3 | 4 | +0.9% |
-| Declining | 2,620 | 32.0% | 9.4 | 12.6 | 9 | -5.8% |
-| Dormant | 564 | 43.8% | 4.7 | 4.9 | 163 | -23.8% |
+## Customer profiles
 
-A silhouette of 0.15 is low: the groups overlap and are useful divisions of a continuous population, not natural clusters.
+Segments are named after fitting using average behavior, not churn labels. The naming rules first check whether at least half of the cluster is dormant, then whether transaction trends are at or below -3% per month, then compare average transactions and logins with the portfolio averages. See [customer intelligence](../../customer_intelligence/README.md) for how the segments are used.
+
+| Segment | Customers | Churn | Transactions/month | Logins/month | Recency (days) | Transaction trend/month |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Engaged Core | 2,782 | 12.1% | 20.1 | 27.0 | 3.9 | +0.4% |
+| Light-use | 4,034 | 15.2% | 10.6 | 14.3 | 4.5 | +0.9% |
+| Declining | 2,620 | 32.0% | 9.4 | 12.6 | 9.2 | -5.8% |
+| Dormant | 564 | 43.8% | 4.7 | 4.9 | 162.9 | -23.8% |
+
+The low Silhouette shows that the groups overlap. They are stable divisions of a continuous customer population, not naturally separate customer types. The final report also shows that Declining customers account for about 40% of expected loss.
 
 ## How to run
 
-Run `feature_selection.ipynb`, then `python models/clustering/main.py` from the project root. Open `ablation_study.ipynb` after training. The script generates `results_clustering.json`, `clustering_metrics.png` and `clusters.png`.
+Run [feature_selection.ipynb](feature_selection.ipynb) to rebuild the feature lists, then run from the project root:
 
+```bash
+python models/clustering/main.py
+```
 
-## Model checkpoints
-
-
-Each algorithm, input configuration, preprocessing method and K has its own checkpoint in `checkpoints/<algorithm>/<dataset_method>/k_XX.joblib`. The file contains centroids, training labels, the original feature list, fitted preprocessing, optional PCA and evaluation metrics. Running `main.py` again skips completed K values. `best_model.joblib` follows the rule above. Use `../inference.py` to assign new customers to saved centroids; see the [model README](../README.md) for commands.
+Open [ablation_study.ipynb](ablation_study.ipynb) to review the comparisons. The script writes `results_clustering.json`, `clustering_metrics.png` and `clusters.png`. Checkpoints are stored in `checkpoints/<algorithm>/<dataset_method>/k_XX.joblib`. The selected model is saved as `best_model.joblib`. See [model development](../README.md) for checkpoint reuse and inference. The full method is described in Section 5 of the [final report](../../docs/Business%20Analytics-1.pdf).

@@ -1,12 +1,13 @@
-# Feature Analysis
+# Feature analysis
 
-The results below are from the completed experiments on the supplied dataset. Generated files are not included in this package. Run the notebooks and scripts to reproduce the results and create checkpoints.
+Before training, we examine the 52 candidate predictors in the 8,000 training customers. Customer ID, churn, the train-test indicator, two dates and four RFM outputs are excluded. The analysis focuses on missing values, skewed distributions and redundant information.
 
+## Missing values and distributions
 
-Before training, we examine missing values, data distributions and correlations. Some missing values have a clear business meaning. For example, a customer with no resolved complaint does not have a resolution time or a customer satisfaction (CSAT) score. A customer with a short account history may not have enough records to calculate a trend. Therefore, removing every row with missing values would remove useful customers and could change the population.
+Some missing values have a clear business meaning. Customers without a resolved complaint have no resolution time or satisfaction rating. Customers with a short account history may not have enough data for a trend. Dropping all these customers would change the population, so missing values are handled during preprocessing.
 
 | Feature (training data) | Missing rate |
-| --- | --- |
+| --- | ---: |
 | Average pending days | 94.31% |
 | Average resolution days | 53.93% |
 | Average CSAT score | 53.93% |
@@ -15,12 +16,14 @@ Before training, we examine missing values, data distributions and correlations.
 | Transaction and login last-three-month ratios | 0.90% each |
 | Transaction, login and balance trend slopes; transaction CV | 0.88% each |
 
-We also find skewed distributions. In the training set, recency has a skewness of 4.50, transaction variation has a skewness of 3.13, and the last-three-month login ratio has a skewness of 7.36. Some customers have much higher values than most other customers. This is important for distance-based clustering because a small number of large values can strongly affect distances. We therefore test log transformation, percentile clipping and different scaling methods.
+Recency has skewness of 4.50, transaction variation 3.13 and the last-three-month login ratio 7.36. Extreme values can have a strong effect on distance-based clustering, so we compare log transformation, percentile clipping and scaling methods.
 
-Several features provide nearly the same information. We use the absolute Spearman correlation because it measures whether two variables tend to move in the same order, even when their relationship is not linear. A correlation above 0.85 is used as a practical rule for checking redundant numerical features. It is a chosen threshold, not a statistical significance test.
+## Correlation analysis
 
-| Feature pair (training set) | Absolute Spearman correlation |
-| --- | --- |
+We use absolute Spearman correlation because relationships need not be linear. A threshold of 0.85 is a practical rule for finding redundant numeric features, not a statistical significance test.
+
+| Feature pair (training data) | Absolute Spearman correlation |
+| --- | ---: |
 | Unresolved complaints / open complaint flag | 0.9999 |
 | Total transactions / successful transactions | 0.9998 |
 | Total complaints / average monthly complaints | 0.9976 |
@@ -30,10 +33,16 @@ Several features provide nearly the same information. We use the absolute Spearm
 | Net cash flow / balance trend | 0.9214 |
 | Login trend / last-three-month login ratio | 0.8788 |
 
-Keeping all highly related features may give the same type of information too much weight in clustering. In classification, redundant features can also increase the model size and make results harder to explain. However, a high correlation does not mean that one feature is always useless. For example, salary and average payment are different business concepts even though they are strongly related in this generated dataset. We compare full and reduced feature sets rather than assuming that removing features will always improve the result.
+Highly correlated features can give one type of information too much weight in clustering and make classification harder to explain. Correlation alone does not prove that a feature is useless, so both full and reduced feature sets are tested.
 
-## Files
+| Decision | Classification | Clustering |
+| --- | --- | --- |
+| Missing values | Median imputation with missing indicators | Median imputation |
+| Skewness | Log transform nonnegative features with skewness > 2 | Same for log_clip and robust methods |
+| Extreme values | No percentile clipping | Clip at 1st and 99th percentiles in log_clip and robust methods |
+| Scaling | StandardScaler | StandardScaler or RobustScaler |
+| Categories | One-hot encoding | Numeric features only |
+| Redundancy | Spearman filtering and permutation importance | Spearman filtering and behavioral feature sets |
+| Dimensionality | PCA experiments | PCA experiments |
 
-- [analyze_features.ipynb](analyze_features.ipynb): analysis code and tables.
-- [Clustering feature selection](../clustering/feature_selection.ipynb): unsupervised selection.
-- [Classification feature selection](../classification/feature_selection.ipynb): supervised selection.
+Run [analyze_features.ipynb](analyze_features.ipynb) in Jupyter from the repository. See [classification feature selection](../classification/feature_selection.ipynb) and [clustering feature selection](../clustering/feature_selection.ipynb) for the task-specific procedures.
