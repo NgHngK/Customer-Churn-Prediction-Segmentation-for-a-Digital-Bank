@@ -18,6 +18,8 @@ Clustering fits all customers without using churn as an input. Churn rates are u
 
 The filter removes constants and keeps the first feature in pairs with absolute Spearman correlation above 0.85. The compact behavior set removes `balance_trend_slope_12m`, `tx_last3_vs_before` and `login_last3_vs_before` from the 15-feature set and adds `tx_q4_vs_q3_ratio`. It avoids redundant signals and uses features available in the API. The final inputs describe behavior rather than demographics. See [selected_features.json](selected_features.json) for all feature names.
 
+The [feature analysis notebook](../feature_analysis/analyze_features.ipynb) identifies missing values, skewed distributions and strongly correlated variables. Redundant features can give the same behavioral signal too much weight in distance-based clustering. Extreme values can also affect centroid positions. These findings motivate the comparison of feature filtering, log transformation, percentile clipping and scaling methods.
+
 We compare three preprocessing methods: `standard` (median imputation and StandardScaler), `log_clip` (log transform nonnegative features with skewness above 2, clip at the 1st and 99th percentiles, median imputation and StandardScaler), and `robust` (the same transformations with RobustScaler). PCA with 90% or 95% retained variance is also tested.
 
 ## Initial search
@@ -112,4 +114,4 @@ Run [feature_selection.ipynb](feature_selection.ipynb) to rebuild the feature li
 python models/clustering/main.py
 ```
 
-Open [ablation_study.ipynb](ablation_study.ipynb) to review the comparisons. The script writes `results_clustering.json`, `clustering_metrics.png` and `clusters.png`. Checkpoints are stored in `checkpoints/<algorithm>/<dataset_method>/k_XX.joblib`. The selected model is saved as `best_model.joblib`. See [model development](../README.md) for checkpoint reuse and inference. The full method is described in Section 5 of the [final report](../../docs/Business%20Analytics-1.pdf).
+Open [ablation_study.ipynb](ablation_study.ipynb) to review the comparisons. The script writes `results_clustering.json`, `clustering_metrics.png` and `clusters.png`. Checkpoints are stored in `checkpoints/<algorithm>/<dataset_method>/k_XX.joblib`. The selected model is saved as `best_model.joblib`. See the [main README](../../README.md#inference) for checkpoint reuse and inference. The full method is described in Section 5 of the [final report](../../docs/Business%20Analytics-1.pdf).

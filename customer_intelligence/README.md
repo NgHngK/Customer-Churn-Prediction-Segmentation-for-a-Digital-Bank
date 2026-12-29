@@ -55,12 +55,14 @@ The gain over risk alone is 9.6 percentage points (95% CI 5.3–12.9). Intervals
 
 ## Customer segments
 
-| Segment | Customers | Observed churn | Predicted churn | Annual margin | Avg. risk-adjusted CLV | Total expected loss | High priority |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Engaged Core | 2,782 | 12.1% | 10.9% | €1,293 | €3,691 | €1.16M | 340 |
-| Light-use | 4,034 | 15.2% | 14.1% | €1,173 | €3,050 | €2.05M | 577 |
-| Declining | 2,620 | 32.0% | 29.2% | €1,198 | €2,177 | €2.62M | 811 |
-| Dormant | 564 | 43.8% | 41.0% | €1,223 | €1,775 | €0.75M | 224 |
+The four segments are described in the [clustering README](../models/clustering/README.md). Here we focus on predicted churn, customer value and retention priorities.
+
+| Segment | Predicted churn | Annual margin | Avg. risk-adjusted CLV | Total expected loss | High priority |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Engaged Core | 10.9% | €1,293 | €3,691 | €1.16M | 340 |
+| Light-use | 14.1% | €1,173 | €3,050 | €2.05M | 577 |
+| Declining | 29.2% | €1,198 | €2,177 | €2.62M | 811 |
+| Dormant | 41.0% | €1,223 | €1,775 | €0.75M | 224 |
 
 Declining customers make up 26.2% of the portfolio and about 40% of expected loss. They still use their accounts, making them a useful group for testing early retention actions. Dormant customers have the highest churn rate but account for a smaller share of expected loss.
 

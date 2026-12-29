@@ -33,8 +33,6 @@ These results describe a simulation. The behavioral data were generated partly f
 | [data/](data/) | Original, simulated, cleaned and final datasets |
 | [data_engineering/](data_engineering/README.md) | Data generation, cleaning, feature engineering, validation and data dictionary |
 | [eda/](eda/README.md) | Exploratory analysis and traditional baselines |
-| [models/](models/README.md) | Model training, evaluation and inference |
-| [models/feature_analysis/](models/feature_analysis/README.md) | Missing values, distributions and correlations |
 | [models/classification/](models/classification/README.md) | Churn classification and model comparison |
 | [models/clustering/](models/clustering/README.md) | Customer segmentation and cluster selection |
 | [customer_intelligence/](customer_intelligence/README.md) | CLV, retention priorities and campaign analysis |
@@ -82,7 +80,7 @@ python data_engineering/validate_data.py
 python -m jupyter lab
 ```
 
-In Jupyter, run the exploratory notebooks in `eda/01_...` through `eda/07_...`, then `models/feature_analysis/analyze_features.ipynb` and the two `models/*/feature_selection.ipynb` notebooks. These create the feature lists used for training. Close Jupyter or use another activated terminal for the following commands:
+In Jupyter, run the exploratory notebooks in `eda/01_...` through `eda/07_...`, then `models/feature_analysis/analyze_features.ipynb` and the two `models/*/feature_selection.ipynb` notebooks. The feature selection notebooks create the feature lists used for training. You can skip them when using the supplied selected_features.json files. Close Jupyter or use another activated terminal for the following commands:
 
 ```bash
 python models/clustering/main.py
@@ -90,7 +88,7 @@ python models/classification/tune.py
 python models/classification/main.py
 ```
 
-Open the two `ablation_study.ipynb` notebooks and `eda/08_traditional_baselines.ipynb` to review the model comparisons. See [models](models/README.md) for checkpoint handling and inference. If the configuration changes, back up the existing checkpoint folders before retraining.
+Open the two `ablation_study.ipynb` notebooks and `eda/08_traditional_baselines.ipynb` to review the model comparisons. See the inference section below. If the configuration changes, back up the existing checkpoint folders before retraining.
 
 ```bash
 python -m customer_intelligence.pipeline
@@ -100,3 +98,16 @@ python -m customer_intelligence.analysis.robustness
 ```
 
 The second command uses an earlier, fully simulated dataset that is provided for a separate method check. The main results use the Kaggle-based dataset. The [final report](docs/Business%20Analytics-1.pdf) describes the analysis, assumptions and limitations in detail.
+
+## Inference
+
+The selected models are already included in the repository. To make predictions using the saved checkpoints, run the following commands from the project root.
+
+```bash
+python models/inference.py --checkpoint models/classification/best_model.joblib --input data/final/final_features.csv --output predictions_churn.csv
+python models/inference.py --checkpoint models/clustering/best_model.joblib --input data/final/final_features.csv --output predictions_clusters.csv
+```
+
+The classification script returns the predicted class and raw model probability. Customer Intelligence adjusts this probability for balanced class weights before calculating CLV. The clustering script assigns customers to the saved centroids.
+
+Each checkpoint contains the trained model, feature list, fitted preprocessing and PCA when applicable. Training scripts reuse completed checkpoints when the run ID matches. Back up the existing checkpoint folders before retraining with different data, code or settings.

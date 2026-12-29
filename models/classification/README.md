@@ -16,6 +16,10 @@ Feature engineering expands the dataset from 46 to 61 columns. We exclude custom
 
 The Synthetic feature set is not the earlier standalone synthetic dataset. PCA with 90% or 95% retained variance is tested on the Merged set, and PCA with 90% on the Selected set. The exact feature lists are in [selected_features.json](selected_features.json).
 
+Before feature selection, we examine missing values, skewness and correlations in the 8,000 training customers. Average pending days is missing in 94.31% of records, while average resolution time and satisfaction are each missing in 53.93%. These values often have no business meaning for customers without relevant complaints. We therefore handle them during preprocessing rather than remove the customers.
+
+Several variables are highly correlated, including total and successful transactions (0.9998), total and average monthly complaints (0.9976), and annual and average monthly spending (0.9846). Recency has a skewness of 4.50, while the last-three-month login ratio has a skewness of 7.36. These findings motivate correlation filtering and log transformation. The detailed analysis is available in [analyze_features.ipynb](../feature_analysis/analyze_features.ipynb).
+
 Numeric preprocessing uses a log transform for nonnegative features with skewness above 2, median imputation with missing indicators and standard scaling. Categorical features use one-hot encoding. Preprocessing and PCA are fitted inside each cross-validation fold. Balanced sample weights address class imbalance without adding artificial customers. The classification threshold is 0.5.
 
 ## Evaluation and tuning
@@ -125,4 +129,4 @@ python models/classification/tune.py
 python models/classification/main.py
 ```
 
-Open [ablation_study.ipynb](ablation_study.ipynb) to review the comparisons. The scripts save `tuning.json`, `results_classification.json`, `results_test.json`, `classification_metrics.png` and model checkpoints. Each configuration has a checkpoint in `checkpoints/<dataset>/<model>.joblib`. The selected model is saved as `best_model.joblib` and is already included in the repository. See [model development](../README.md) for inference and checkpoint handling.
+Open [ablation_study.ipynb](ablation_study.ipynb) to review the comparisons. The scripts save `tuning.json`, `results_classification.json`, `results_test.json`, `classification_metrics.png` and model checkpoints. Each configuration has a checkpoint in `checkpoints/<dataset>/<model>.joblib`. The selected model is saved as `best_model.joblib` and is already included in the repository. See the [main README](../../README.md#inference) for inference and checkpoint handling.
