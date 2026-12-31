@@ -30,3 +30,6 @@ Thumbs.db
 !data/**/*.csv
 
 reports/
+.pytest_cache/
+slides.md
+slides_output

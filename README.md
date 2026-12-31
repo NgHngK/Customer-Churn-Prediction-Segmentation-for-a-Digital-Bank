@@ -8,6 +8,11 @@ The study uses 10,000 customers from a public Kaggle dataset. Since the original
 - [API documentation](https://churn-retention-api-zmbg.onrender.com/docs)
 - [Final project report](docs/Business%20Analytics-1.pdf)
 
+> **If the dashboard shows "This app has gone to sleep due to inactivity", this is not an error.** Free hosting puts the app to sleep when nobody has used it for a while.
+>
+> 1. Click **"Yes, get this app back up!"** and wait a few minutes. No account is needed.
+> 2. If the dashboard opens but cannot reach the API, the API is still waking up. Open the [API status page](https://churn-retention-api-zmbg.onrender.com/health), wait about one minute until it shows `"status":"ok"`, then refresh the dashboard.
+
 ## Project workflow
 
 Data preparation and exploratory analysis are followed by feature analysis, churn classification and customer segmentation. The selected models are used to estimate customer lifetime value (CLV), rank customers by expected loss and recommend retention actions. A FastAPI service and a Streamlit dashboard deliver the results and monitor model performance.
